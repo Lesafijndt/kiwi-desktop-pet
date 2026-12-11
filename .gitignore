@@ -1,0 +1,6 @@
+*.exe
+*.mp4
+*.wav
+*.state
+*.error
+phase-*.png
