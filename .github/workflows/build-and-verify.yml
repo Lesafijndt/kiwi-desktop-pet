@@ -6,6 +6,7 @@ permissions:
 on:
   push:
     branches: [ main, "feat/**" ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ main ]
 
@@ -44,7 +45,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -67,7 +68,9 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/KiwiPet-v2.0.0-Pixel10ProXL.apk
+          VERSION="${GITHUB_REF_NAME}"
+          if [[ "$VERSION" != v* ]]; then VERSION="v2.0.0"; fi
+          cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/KiwiPet-${VERSION}-Pixel10ProXL.apk"
 
       - name: Upload Android Debug APK
         uses: actions/upload-artifact@v4
@@ -75,4 +78,57 @@ jobs:
           name: kiwi-pet-android-debug
           path: |
             android/app/build/outputs/apk/debug/app-debug.apk
-            android/app/build/outputs/apk/debug/KiwiPet-v2.0.0-Pixel10ProXL.apk
+            android/app/build/outputs/apk/debug/KiwiPet-*-Pixel10ProXL.apk
+
+  release:
+    needs: [ windows-build, android-build ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows and Android artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          EXE="$(find release-assets -name 'Kiwi.exe' -type f | head -n 1)"
+          APK="$(find release-assets -name 'KiwiPet-*-Pixel10ProXL.apk' -type f | head -n 1)"
+          if [ -z "$EXE" ] || [ -z "$APK" ]; then
+            echo "Missing release assets: EXE='$EXE' APK='$APK'" >&2
+            find release-assets -type f >&2
+            exit 1
+          fi
+          NOTES=$(cat <<EOF
+          Release ${TAG} featuring the plush v2 Kiwi spritesheet across **Windows (C# / WPF)** and **Android / Pixel 10 Pro XL (Kotlin / Jetpack Compose)**.
+
+          ### Downloads
+          - **\`Kiwi.exe\`** — Zero-dependency single-file Windows desktop pet (runs on built-in \`.NET Framework 4.0\` WPF; embeds \`spritesheet.png\` and v2 \`Kiwi.ico\`).
+          - **\`$(basename "$APK")\`** — Android app for Pixel 10 Pro XL (\`minSdk 29\`, \`targetSdk 35\`, debug-signed; install with \`adb install -r $(basename "$APK")\` or sideload directly).
+
+          ### Highlights
+          - Cohesive v2 plush spritesheet (\`1536×2288\`, 9 native motion rows + 16 clockwise look directions, no mirroring) with layered procedural squash/stretch, tilt, and breathing
+          - Live 360° cursor/touch gaze tracking & restyled plush-matched props
+          - Click/tap to pet, double-click/double-tap to jump & wave, drag & toss with edge-bounce physics (plus optional snap-to-bottom gravity)
+          - Built-in Focus/Pomodoro companion (15 / 25 / 45 min) + Windows local \`agent.status\` watcher & \`--status\` CLI
+          - 6 procedural 24 kHz chirps (quiet during autonomous roaming) + bilingual **English / Russian** UI + cross-device JSON backup/restore
+          - **Android extras**: Interactive Care Studio, Floating Overlay Pet (\`specialUse\` foreground service + long-press menu), Interactive Live Wallpaper (circadian cozy scene or Minimal AMOLED starry night), Material 3 Dynamic Color, Pixel haptics, and tilt/shake sensor reactions
+
+          ### Verification
+          - Built & verified by GitHub Actions: ${RUN_URL}
+          EOF
+          )
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$EXE" "$APK" --clobber
+          else
+            gh release create "$TAG" "$EXE" "$APK" \
+              --title "Kiwi Pet ${TAG} — Plush v2 Desktop & Pixel 10 Pro XL Android" \
+              --notes "$NOTES"
+          fi
