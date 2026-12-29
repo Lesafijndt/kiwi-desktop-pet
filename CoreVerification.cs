@@ -209,6 +209,15 @@ internal static class CoreVerification
             Profile bad;
             Check(!ProfileJson.TryFromJson("{\"hunger\": 999}", out bad), "Reject out-of-range JSON");
             Check(!ProfileJson.TryFromJson("not json", out bad), "Reject malformed JSON");
+
+            var pet = new PetBrain(new Random(3), new Profile(), new DateTime(2026, 12, 28, 12, 0, 0));
+            pet.ApplyImportedNeeds(42.5, 66, 77.25, 81.5);
+            Check(Math.Abs(pet.Hunger - 42.5) < 0.01 && Math.Abs(pet.Energy - 66) < 0.01 &&
+                Math.Abs(pet.Mood - 77.25) < 0.01 && Math.Abs(pet.Trust - 81.5) < 0.01,
+                "ApplyImportedNeeds updates pet needs");
+            pet.ApplyImportedNeeds(-10, 150, 200, -5);
+            Check(pet.Hunger == 0 && pet.Energy == 100 && pet.Mood == 100 && pet.Trust == 0,
+                "ApplyImportedNeeds clamps out-of-range values");
         }
         finally
         {

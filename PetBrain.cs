@@ -44,6 +44,14 @@ internal sealed class PetBrain
         Start(Activity.Idle, 3, true);
     }
 
+    public void ApplyImportedNeeds(double hunger, double energy, double mood, double trust)
+    {
+        Hunger = Bound(hunger);
+        Energy = Bound(energy);
+        Mood = Bound(mood);
+        Trust = Bound(trust);
+    }
+
     public void UpdateClock(DateTime local)
     {
         RoutinePhase next = Routine.At(local);

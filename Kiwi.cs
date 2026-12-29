@@ -451,6 +451,7 @@ internal sealed partial class KiwiWindow : Window
             muted = imported.Muted;
             snapToBottom = imported.SnapToBottom;
             focus.DefaultMinutes = imported.FocusMinutes;
+            pet.ApplyImportedNeeds(imported.Hunger, imported.Energy, imported.Mood, imported.Trust);
             ApplyMenuLabels();
             pet.JumpAndWave();
             PlayChirp(ChirpKind.Happy);

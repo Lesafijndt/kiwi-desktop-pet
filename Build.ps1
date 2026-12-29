@@ -33,17 +33,17 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Build failed with exit code $LASTEXITCODE" }
 
     $verifyCommon = @('/nologo', '/utf8output', '/codepage:65001', '/optimize+')
-    Invoke-Tool "$fx\csc.exe" ($verifyCommon + @('/out:Kiwi.Verification.exe', 'verification.cs', 'PetBrain.cs', 'Routine.cs', 'Localization.cs', 'StatusBridge.cs'))
+    Invoke-Tool "$fx\csc.exe" ($verifyCommon + @('/out:Kiwi.Verification.exe', 'verification.cs') + $core)
     if ($LASTEXITCODE -ne 0) { throw "Verification compilation failed with exit code $LASTEXITCODE" }
     .\Kiwi.Verification.exe
     if ($LASTEXITCODE -ne 0) { throw "Verification failed with exit code $LASTEXITCODE" }
 
-    Invoke-Tool "$fx\csc.exe" ($verifyCommon + @('/out:Kiwi.MotionVerification.exe', 'MotionVerification.cs', 'PetBrain.cs', 'Routine.cs', 'Motion.cs', 'Localization.cs', 'StatusBridge.cs'))
+    Invoke-Tool "$fx\csc.exe" ($verifyCommon + @('/out:Kiwi.MotionVerification.exe', 'MotionVerification.cs') + $core)
     if ($LASTEXITCODE -ne 0) { throw "Motion test compilation failed with exit code $LASTEXITCODE" }
     .\Kiwi.MotionVerification.exe
     if ($LASTEXITCODE -ne 0) { throw "Motion test failed with exit code $LASTEXITCODE" }
 
-    Invoke-Tool "$fx\csc.exe" ($verifyCommon + @('/out:Kiwi.RoutineVerification.exe', 'RoutineVerification.cs', 'PetBrain.cs', 'Routine.cs', 'Localization.cs', 'StatusBridge.cs'))
+    Invoke-Tool "$fx\csc.exe" ($verifyCommon + @('/out:Kiwi.RoutineVerification.exe', 'RoutineVerification.cs') + $core)
     if ($LASTEXITCODE -ne 0) { throw "Routine test compilation failed with exit code $LASTEXITCODE" }
     .\Kiwi.RoutineVerification.exe
     if ($LASTEXITCODE -ne 0) { throw "Routine test failed with exit code $LASTEXITCODE" }
