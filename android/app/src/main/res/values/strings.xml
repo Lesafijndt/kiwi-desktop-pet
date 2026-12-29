@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kiwi Pet</string>
+    <string name="wallpaper_label">Kiwi Live Wallpaper</string>
+    <string name="wallpaper_description">Interactive v2 plush Kiwi synced with your day and night routine.</string>
+    <string name="overlay_channel_name">Floating Kiwi Overlay</string>
+    <string name="overlay_notification_title">Kiwi is roaming</string>
+    <string name="overlay_notification_text">Tap to open Care Studio or long-press Kiwi for quick actions.</string>
+    <string name="overlay_stop_action">Hide</string>
+</resources>
