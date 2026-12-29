@@ -14,13 +14,13 @@ function Invoke-Tool {
 
 Push-Location $PSScriptRoot
 try {
-    $core = @('PetBrain.cs', 'Routine.cs', 'Motion.cs', 'SpriteAtlas.cs', 'FocusSession.cs', 'StatusBridge.cs', 'KiwiPhysics.cs', 'Localization.cs', 'KiwiVoice.cs')
+    $core = @('PetBrain.cs', 'Routine.cs', 'Motion.cs', 'FocusSession.cs', 'StatusBridge.cs', 'KiwiPhysics.cs', 'Localization.cs', 'KiwiVoice.cs')
     $appArgs = @(
         '/nologo', '/utf8output', '/codepage:65001', '/optimize+',
         '/target:winexe', '/out:Kiwi.exe',
         '/win32icon:Kiwi.ico',
         '/resource:Kiwi.ico,Kiwi.ico',
-        '/resource:assets\spritesheet.png,spritesheet.png',
+        '/resource:Kiwi.png,Kiwi.png',
         "/r:$wpf\WindowsBase.dll",
         "/r:$wpf\PresentationCore.dll",
         "/r:$wpf\PresentationFramework.dll",

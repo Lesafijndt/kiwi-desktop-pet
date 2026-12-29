@@ -55,20 +55,21 @@ import com.lesafijndt.kiwipet.core.FocusEvent
 import com.lesafijndt.kiwipet.core.FocusState
 import com.lesafijndt.kiwipet.core.KiwiPhysics
 import com.lesafijndt.kiwipet.core.KiwiStrings
-import com.lesafijndt.kiwipet.core.SpriteAtlas
+import com.lesafijndt.kiwipet.core.Motion
+import com.lesafijndt.kiwipet.core.Pose
 import com.lesafijndt.kiwipet.core.ThrowState
 import com.lesafijndt.kiwipet.core.WallpaperStyle
 import com.lesafijndt.kiwipet.data.KiwiUiState
 import com.lesafijndt.kiwipet.data.PetRepository
 import com.lesafijndt.kiwipet.render.KiwiCanvasRenderer
-import com.lesafijndt.kiwipet.render.SpriteSheetLoader
+import com.lesafijndt.kiwipet.render.RealisticBirdRenderer
 import com.lesafijndt.kiwipet.sensors.MotionSensorController
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.PI
-import kotlin.math.atan2
+import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.sqrt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -457,15 +458,25 @@ private class KiwiStageView(
     private val repository: PetRepository,
     private val sensors: MotionSensorController
 ) : View(context) {
-    private val renderer = KiwiCanvasRenderer(SpriteSheetLoader.get(context))
+    private val renderer = KiwiCanvasRenderer(RealisticBirdRenderer(context))
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private var lastNanos = System.nanoTime()
 
     private var petX = Float.NaN
     private var petY = Float.NaN
     private var throwState = ThrowState()
-    private var gazeDeg = 180.0
+    private var visualDirection = 1
+    private var turnTime = 1.0
+    private var gazePitch = 0.0
+    private var gazeLean = 0.0
+    private var targetGazePitch = 0.0
+    private var targetGazeLean = 0.0
     private var gazeUntilMs = 0L
+    private var lastDrawActivity = Activity.IDLE
+    private var previousPose = Pose()
+    private var displayedPose = Pose()
+    private var motionChange = -1.0
+    private var hasDrawn = false
     private var dragging = false
     private var startX = 0f
     private var startY = 0f
@@ -489,6 +500,7 @@ private class KiwiStageView(
                 KiwiSynthesizer.play(ChirpKind.SAD, repository.profile.muted)
             }
 
+            val brain = repository.brain
             if (width > 0 && height > 0) {
                 val marginX = width * 0.14f
                 val minY = height * 0.42f
@@ -515,7 +527,6 @@ private class KiwiStageView(
                         repository.mutate { b, _ -> b.land() }
                     }
                 } else {
-                    val brain = repository.brain
                     if (brain.activity == Activity.WALKING || brain.activity == Activity.RUNNING) {
                         val step = (if (brain.activity == Activity.RUNNING) 95.0 else 44.0) * dt
                         petX += (brain.direction * step).toFloat()
@@ -527,6 +538,25 @@ private class KiwiStageView(
                     }
                 }
             }
+
+            if (brain.direction != visualDirection) {
+                turnTime += dt
+                if (turnTime >= 0.10) {
+                    visualDirection = brain.direction
+                    turnTime = -0.10
+                }
+            } else {
+                turnTime = min(0.10, turnTime + dt)
+            }
+
+            if (System.currentTimeMillis() > gazeUntilMs || dragging || throwState.active) {
+                targetGazePitch = 0.0
+                targetGazeLean = 0.0
+            }
+            val gBlend = min(1.0, dt * 8.0)
+            gazePitch += (targetGazePitch - gazePitch) * gBlend
+            gazeLean += (targetGazeLean - gazeLean) * gBlend
+
             invalidate()
             postDelayed(this, 33L)
         }
@@ -559,22 +589,41 @@ private class KiwiStageView(
 
         renderer.drawSceneBackdrop(canvas, w, h, snap.phase, snap.wallpaperStyle, visualAge, tiltX)
 
-        val hasGaze = System.currentTimeMillis() < gazeUntilMs
-        val frame = SpriteAtlas.selectFrame(
-            activity = brain.activity,
-            age = brain.age,
-            time = visualAge,
-            direction = brain.direction,
-            speed = if (throwState.active) hypot(throwState.vx, throwState.vy) else if (brain.activity == Activity.WALKING || brain.activity == Activity.RUNNING) 45.0 else 0.0,
-            inNest = brain.inNest,
-            hasGaze = hasGaze,
-            gazeDeg = gazeDeg,
-            focusState = snap.focusState,
-            isThrown = throwState.active,
-            velocityX = if (throwState.active) throwState.vx else 0.0,
-            tiltHintDeg = tiltX * 6.0
-        )
+        val pose = if (throwState.active) {
+            Motion.sampleThrown(visualAge, throwState.vx)
+        } else {
+            Motion.sample(
+                brain.activity, brain.age, visualAge,
+                if (brain.activity == Activity.WALKING || brain.activity == Activity.RUNNING) 0.9 else 0.0
+            )
+        }
+        if (!throwState.active) {
+            if (brain.activity == Activity.IDLE || brain.activity == Activity.LISTENING || brain.activity == Activity.EXPLORING) {
+                Motion.applyCompanionOverlay(pose, snap.focusState, visualAge)
+            }
+            if ((abs(gazePitch) > 0.01 || abs(gazeLean) > 0.01) &&
+                (brain.activity == Activity.IDLE || brain.activity == Activity.LISTENING || brain.activity == Activity.FOLLOWING || brain.activity == Activity.APPROACHING)
+            ) {
+                Motion.applyGaze(pose, gazePitch, gazeLean)
+            }
+            pose.pitch += tiltX * 4.0
+        }
+        if (hasDrawn) {
+            if (lastDrawActivity != brain.activity) {
+                previousPose = displayedPose.copy()
+                motionChange = visualAge
+            }
+            val duration = if (brain.activity == Activity.LANDING) 0.068 else 0.17
+            if (motionChange >= 0.0 && visualAge - motionChange < duration) {
+                pose.easeFrom(previousPose, Motion.smooth((visualAge - motionChange) / duration))
+            }
+        }
+        hasDrawn = true
+        lastDrawActivity = brain.activity
+        displayedPose = pose.copy()
 
+        val squash = 0.66 + 0.34 * Motion.smooth(abs(turnTime) / 0.10)
+        val logicalScale = (h / 172f).coerceIn(1.1f, 2.2f)
         val focusText = when (snap.focusState) {
             FocusState.FOCUSING, FocusState.PAUSED -> "${KiwiStrings.focusLabel(snap.focusState, snap.resolvedLanguage)} ${snap.focusRemainingText}"
             FocusState.COMPLETED, FocusState.ABORTED -> KiwiStrings.focusLabel(snap.focusState, snap.resolvedLanguage)
@@ -585,9 +634,11 @@ private class KiwiStageView(
             canvas = canvas,
             centerX = petX,
             floorY = petY,
-            spriteHeight = h * 0.56f,
-            frame = frame,
+            logicalScale = logicalScale,
+            pose = pose,
             activity = brain.activity,
+            facing = visualDirection,
+            turnSquash = squash,
             age = brain.age,
             time = visualAge,
             inNest = brain.inNest,
@@ -603,8 +654,12 @@ private class KiwiStageView(
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val dxGaze = (event.x - petX).toDouble()
         val dyGaze = (event.y - (petY - height * 0.25f)).toDouble()
-        if (hypot(dxGaze, dyGaze) > 8.0) {
-            gazeDeg = (atan2(dxGaze, -dyGaze) * 180.0 / PI + 360.0) % 360.0
+        if (hypot(dxGaze, dyGaze) > 10.0) {
+            targetGazePitch = (dyGaze / (height * 0.45)).coerceIn(-1.0, 1.0)
+            targetGazeLean = (abs(dxGaze) / (width * 0.40)).coerceIn(0.0, 1.0)
+            if (repository.brain.activity == Activity.IDLE && abs(dxGaze) > width * 0.08) {
+                repository.brain.face(if (dxGaze < 0) -1 else 1)
+            }
             gazeUntilMs = System.currentTimeMillis() + 2600L
         }
 

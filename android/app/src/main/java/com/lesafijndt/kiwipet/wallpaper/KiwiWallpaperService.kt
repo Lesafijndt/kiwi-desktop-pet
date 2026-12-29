@@ -13,14 +13,15 @@ import com.lesafijndt.kiwipet.core.Activity
 import com.lesafijndt.kiwipet.core.FocusEvent
 import com.lesafijndt.kiwipet.core.FocusState
 import com.lesafijndt.kiwipet.core.KiwiStrings
-import com.lesafijndt.kiwipet.core.SpriteAtlas
+import com.lesafijndt.kiwipet.core.Motion
+import com.lesafijndt.kiwipet.core.Pose
 import com.lesafijndt.kiwipet.data.PetRepository
 import com.lesafijndt.kiwipet.render.KiwiCanvasRenderer
-import com.lesafijndt.kiwipet.render.SpriteSheetLoader
+import com.lesafijndt.kiwipet.render.RealisticBirdRenderer
 import com.lesafijndt.kiwipet.sensors.MotionSensorController
-import kotlin.math.PI
-import kotlin.math.atan2
+import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.min
 
 class KiwiWallpaperService : WallpaperService() {
     override fun onCreateEngine(): Engine = KiwiEngine()
@@ -28,7 +29,7 @@ class KiwiWallpaperService : WallpaperService() {
     private inner class KiwiEngine : Engine() {
         private val handler = Handler(Looper.getMainLooper())
         private val repository = PetRepository.get(this@KiwiWallpaperService)
-        private val renderer = KiwiCanvasRenderer(SpriteSheetLoader.get(this@KiwiWallpaperService))
+        private val renderer = KiwiCanvasRenderer(RealisticBirdRenderer(this@KiwiWallpaperService))
         private val sensors = MotionSensorController(this@KiwiWallpaperService) {
             if (visible && repository.profile.sensorsEnabled) {
                 repository.mutate { b, _ -> b.jumpAndWave() }
@@ -40,9 +41,19 @@ class KiwiWallpaperService : WallpaperService() {
         private var visible = false
         private var lastNanos = System.nanoTime()
         private var petXFraction = 0.5f
-        private var gazeDeg = 180.0
+        private var visualDirection = 1
+        private var turnTime = 1.0
+        private var gazePitch = 0.0
+        private var gazeLean = 0.0
+        private var targetGazePitch = 0.0
+        private var targetGazeLean = 0.0
         private var gazeUntilMs = 0L
         private var lastTapMs = 0L
+        private var lastDrawActivity = Activity.IDLE
+        private var previousPose = Pose()
+        private var displayedPose = Pose()
+        private var motionChange = -1.0
+        private var hasDrawn = false
 
         private val drawLoop = object : Runnable {
             override fun run() {
@@ -63,6 +74,24 @@ class KiwiWallpaperService : WallpaperService() {
                     if (petXFraction < 0.18f) { petXFraction = 0.18f; brain.turn() }
                     if (petXFraction > 0.82f) { petXFraction = 0.82f; brain.turn() }
                 }
+
+                if (brain.direction != visualDirection) {
+                    turnTime += dt
+                    if (turnTime >= 0.10) {
+                        visualDirection = brain.direction
+                        turnTime = -0.10
+                    }
+                } else {
+                    turnTime = min(0.10, turnTime + dt)
+                }
+
+                if (System.currentTimeMillis() > gazeUntilMs) {
+                    targetGazePitch = 0.0
+                    targetGazeLean = 0.0
+                }
+                val gBlend = min(1.0, dt * 7.0)
+                gazePitch += (targetGazePitch - gazePitch) * gBlend
+                gazeLean += (targetGazeLean - gazeLean) * gBlend
 
                 drawFrame()
                 handler.postDelayed(this, 33L)
@@ -90,16 +119,19 @@ class KiwiWallpaperService : WallpaperService() {
         }
 
         override fun onTouchEvent(event: MotionEvent) {
-            val holder = surfaceHolder
-            val rect = holder.surfaceFrame
+            val rect = surfaceHolder.surfaceFrame
             if (rect.width() <= 0 || rect.height() <= 0) return
 
             val cx = rect.width() * petXFraction
-            val cy = rect.height() * 0.68f
+            val cy = rect.height() * 0.64f
             val dx = (event.x - cx).toDouble()
             val dy = (event.y - cy).toDouble()
-            if (hypot(dx, dy) > 10.0) {
-                gazeDeg = (atan2(dx, -dy) * 180.0 / PI + 360.0) % 360.0
+            if (hypot(dx, dy) > 12.0) {
+                targetGazePitch = (dy / (rect.height() * 0.25)).coerceIn(-1.0, 1.0)
+                targetGazeLean = (abs(dx) / (rect.width() * 0.35)).coerceIn(0.0, 1.0)
+                if (repository.brain.activity == Activity.IDLE && abs(dx) > rect.width() * 0.08) {
+                    repository.brain.face(if (dx < 0) -1 else 1)
+                }
                 gazeUntilMs = System.currentTimeMillis() + 2600L
             }
 
@@ -137,22 +169,36 @@ class KiwiWallpaperService : WallpaperService() {
 
                 renderer.drawSceneBackdrop(canvas, w, h, snap.phase, snap.wallpaperStyle, visualAge, tiltX)
 
-                val hasGaze = System.currentTimeMillis() < gazeUntilMs
-                val frame = SpriteAtlas.selectFrame(
-                    activity = brain.activity,
-                    age = brain.age,
-                    time = visualAge,
-                    direction = brain.direction,
-                    speed = if (brain.activity == Activity.WALKING || brain.activity == Activity.RUNNING) 45.0 else 0.0,
-                    inNest = brain.inNest,
-                    hasGaze = hasGaze,
-                    gazeDeg = gazeDeg,
-                    focusState = snap.focusState,
-                    isThrown = false,
-                    velocityX = 0.0,
-                    tiltHintDeg = tiltX * 6.0
+                val pose = Motion.sample(
+                    brain.activity, brain.age, visualAge,
+                    if (brain.activity == Activity.WALKING || brain.activity == Activity.RUNNING) 0.9 else 0.0
                 )
+                if (brain.activity == Activity.IDLE || brain.activity == Activity.LISTENING || brain.activity == Activity.EXPLORING) {
+                    Motion.applyCompanionOverlay(pose, snap.focusState, visualAge)
+                }
+                if ((abs(gazePitch) > 0.01 || abs(gazeLean) > 0.01) &&
+                    (brain.activity == Activity.IDLE || brain.activity == Activity.LISTENING || brain.activity == Activity.FOLLOWING || brain.activity == Activity.APPROACHING)
+                ) {
+                    Motion.applyGaze(pose, gazePitch, gazeLean)
+                }
+                pose.pitch += tiltX * 4.5
 
+                if (hasDrawn) {
+                    if (lastDrawActivity != brain.activity) {
+                        previousPose = displayedPose.copy()
+                        motionChange = visualAge
+                    }
+                    val duration = if (brain.activity == Activity.LANDING) 0.068 else 0.17
+                    if (motionChange >= 0.0 && visualAge - motionChange < duration) {
+                        pose.easeFrom(previousPose, Motion.smooth((visualAge - motionChange) / duration))
+                    }
+                }
+                hasDrawn = true
+                lastDrawActivity = brain.activity
+                displayedPose = pose.copy()
+
+                val squash = 0.66 + 0.34 * Motion.smooth(abs(turnTime) / 0.10)
+                val logicalScale = (w / 290f).coerceIn(1.4f, 4.4f)
                 val focusText = when (snap.focusState) {
                     FocusState.FOCUSING, FocusState.PAUSED -> "${KiwiStrings.focusLabel(snap.focusState, snap.resolvedLanguage)} ${snap.focusRemainingText}"
                     FocusState.COMPLETED, FocusState.ABORTED -> KiwiStrings.focusLabel(snap.focusState, snap.resolvedLanguage)
@@ -163,9 +209,11 @@ class KiwiWallpaperService : WallpaperService() {
                     canvas = canvas,
                     centerX = w * petXFraction,
                     floorY = h * 0.72f,
-                    spriteHeight = (w * 0.36f).coerceIn(220f, 440f),
-                    frame = frame,
+                    logicalScale = logicalScale,
+                    pose = pose,
                     activity = brain.activity,
+                    facing = visualDirection,
+                    turnSquash = squash,
                     age = brain.age,
                     time = visualAge,
                     inNest = brain.inNest,

@@ -32,14 +32,16 @@ import com.lesafijndt.kiwipet.core.FocusEvent
 import com.lesafijndt.kiwipet.core.FocusState
 import com.lesafijndt.kiwipet.core.KiwiPhysics
 import com.lesafijndt.kiwipet.core.KiwiStrings
-import com.lesafijndt.kiwipet.core.SpriteAtlas
+import com.lesafijndt.kiwipet.core.Motion
+import com.lesafijndt.kiwipet.core.Pose
 import com.lesafijndt.kiwipet.core.ThrowState
 import com.lesafijndt.kiwipet.data.PetRepository
 import com.lesafijndt.kiwipet.render.KiwiCanvasRenderer
-import com.lesafijndt.kiwipet.render.SpriteSheetLoader
+import com.lesafijndt.kiwipet.render.RealisticBirdRenderer
 import com.lesafijndt.kiwipet.ui.MainActivity
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -55,6 +57,13 @@ class FloatingPetService : Service() {
     private var overlayWidthPx = 0
     private var overlayHeightPx = 0
     private var lastFrameNanos = 0L
+    private var visualDirection = 1
+    private var turnTime = 1.0
+    private var lastDrawActivity = Activity.IDLE
+    private var previousPose = Pose()
+    private var displayedPose = Pose()
+    private var motionChange = -1.0
+    private var hasDrawn = false
     private var running = false
 
     private val frameLoop = object : Runnable {
@@ -76,6 +85,7 @@ class FloatingPetService : Service() {
             val maxX = (bounds.right - overlayWidthPx).coerceAtLeast(bounds.left).toDouble()
             val maxY = (bounds.bottom - overlayHeightPx).coerceAtLeast(bounds.top).toDouble()
 
+            val brain = repository.brain
             if (throwState.active) {
                 val res = KiwiPhysics.step(
                     throwState, dt,
@@ -92,23 +102,30 @@ class FloatingPetService : Service() {
                     KiwiHaptics.perform(this@FloatingPetService, HapticCue.BOUNCE, repository.profile.hapticsEnabled)
                 }
                 if (res.landed) {
-                    repository.mutate { brain, _ -> brain.land() }
+                    repository.mutate { b, _ -> b.land() }
+                }
+            } else if (brain.activity == Activity.WALKING || brain.activity == Activity.RUNNING) {
+                val speedPx = (if (brain.activity == Activity.RUNNING) 115.0 else 58.0) * resources.displayMetrics.density * 0.55
+                var nextX = params.x + brain.direction * speedPx * dt
+                if (nextX <= bounds.left.toDouble()) {
+                    nextX = bounds.left.toDouble()
+                    brain.turn()
+                } else if (nextX >= maxX) {
+                    nextX = maxX
+                    brain.turn()
+                }
+                params.x = nextX.roundToInt()
+                safeUpdateLayout()
+            }
+
+            if (brain.direction != visualDirection) {
+                turnTime += dt
+                if (turnTime >= 0.10) {
+                    visualDirection = brain.direction
+                    turnTime = -0.10
                 }
             } else {
-                val brain = repository.brain
-                if (brain.activity == Activity.WALKING || brain.activity == Activity.RUNNING) {
-                    val speedPx = (if (brain.activity == Activity.RUNNING) 115.0 else 58.0) * resources.displayMetrics.density * 0.55
-                    var nextX = params.x + brain.direction * speedPx * dt
-                    if (nextX <= bounds.left.toDouble()) {
-                        nextX = bounds.left.toDouble()
-                        brain.turn()
-                    } else if (nextX >= maxX) {
-                        nextX = maxX
-                        brain.turn()
-                    }
-                    params.x = nextX.roundToInt()
-                    safeUpdateLayout()
-                }
+                turnTime = min(0.10, turnTime + dt)
             }
 
             petView.invalidate()
@@ -122,11 +139,11 @@ class FloatingPetService : Service() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         repository = PetRepository.get(this)
-        renderer = KiwiCanvasRenderer(SpriteSheetLoader.get(this))
+        renderer = KiwiCanvasRenderer(RealisticBirdRenderer(this))
 
         val density = resources.displayMetrics.density
-        overlayWidthPx = (168 * density).roundToInt()
-        overlayHeightPx = (192 * density).roundToInt()
+        overlayWidthPx = (208 * density).roundToInt()
+        overlayHeightPx = (164 * density).roundToInt()
 
         val bounds = workBounds()
         params = WindowManager.LayoutParams(
@@ -295,31 +312,46 @@ class FloatingPetService : Service() {
             val snap = repository.uiState.value
             val visualAge = repository.visualAge()
             val brain = repository.brain
-            val frame = SpriteAtlas.selectFrame(
-                activity = brain.activity,
-                age = brain.age,
-                time = visualAge,
-                direction = brain.direction,
-                speed = if (throwState.active) hypot(throwState.vx, throwState.vy) else if (brain.activity == Activity.WALKING || brain.activity == Activity.RUNNING) 45.0 else 0.0,
-                inNest = brain.inNest,
-                hasGaze = false,
-                gazeDeg = 180.0,
-                focusState = snap.focusState,
-                isThrown = throwState.active,
-                velocityX = if (throwState.active) throwState.vx else 0.0
-            )
+
+            val pose = if (throwState.active) {
+                Motion.sampleThrown(visualAge, throwState.vx)
+            } else {
+                Motion.sample(brain.activity, brain.age, visualAge, if (brain.activity == Activity.WALKING || brain.activity == Activity.RUNNING) 0.9 else 0.0)
+            }
+            if (!throwState.active && (brain.activity == Activity.IDLE || brain.activity == Activity.LISTENING || brain.activity == Activity.EXPLORING)) {
+                Motion.applyCompanionOverlay(pose, snap.focusState, visualAge)
+            }
+            if (hasDrawn) {
+                if (lastDrawActivity != brain.activity) {
+                    previousPose = displayedPose.copy()
+                    motionChange = visualAge
+                }
+                val duration = if (brain.activity == Activity.LANDING) 0.068 else 0.17
+                if (motionChange >= 0.0 && visualAge - motionChange < duration) {
+                    pose.easeFrom(previousPose, Motion.smooth((visualAge - motionChange) / duration))
+                }
+            }
+            hasDrawn = true
+            lastDrawActivity = brain.activity
+            displayedPose = pose.copy()
+
+            val squash = 0.66 + 0.34 * Motion.smooth(abs(turnTime) / 0.10)
+            val logicalScale = width / 260f
             val focusText = when (snap.focusState) {
                 FocusState.FOCUSING, FocusState.PAUSED -> "${KiwiStrings.focusLabel(snap.focusState, snap.resolvedLanguage)} ${snap.focusRemainingText}"
                 FocusState.COMPLETED, FocusState.ABORTED -> KiwiStrings.focusLabel(snap.focusState, snap.resolvedLanguage)
                 FocusState.NONE -> null
             }
+
             renderer.drawPet(
                 canvas = canvas,
                 centerX = width * 0.5f,
-                floorY = height * 0.89f,
-                spriteHeight = height * 0.66f,
-                frame = frame,
+                floorY = height * 0.91f,
+                logicalScale = logicalScale,
+                pose = pose,
                 activity = brain.activity,
+                facing = visualDirection,
+                turnSquash = squash,
                 age = brain.age,
                 time = visualAge,
                 inNest = brain.inNest,
@@ -374,9 +406,7 @@ class FloatingPetService : Service() {
                     tracker?.recycle()
                     tracker = null
 
-                    if (longPressed) {
-                        return true
-                    }
+                    if (longPressed) return true
                     if (dragging) {
                         val b = workBounds()
                         val maxY = (b.bottom - overlayHeightPx).coerceAtLeast(b.top).toDouble()

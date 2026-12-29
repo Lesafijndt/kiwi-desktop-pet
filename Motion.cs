@@ -209,8 +209,130 @@ internal static class Motion
                 p.HeadY = -8 * call;
                 p.Jaw = .92 * call;
                 break;
+            case Activity.Jumping:
+                double crouch = Pulse(t, .10, .12) + .85 * Pulse(t, .92, .12);
+                double air = Math.Sin(Math.Max(0, Math.Min(1, (t - .14) / .68)) * Math.PI);
+                if (t < .14 || t > .82) air = 0;
+                p.BodyY -= .11 * crouch - .055 * air;
+                p.BodyX += .06 * crouch - .03 * air;
+                p.Lift = 28 * air;
+                p.FootAY = -8 * air;
+                p.FootBY = -9 * air;
+                p.ToeA = 4 * air;
+                p.ToeB = 4 * air;
+                p.HeadAngle = -.24 * air + .10 * crouch;
+                p.HeadY = -4 * air;
+                p.Jaw = .45 * Pulse(t, .44, .22);
+                break;
+            case Activity.Waving:
+                double greet = Pulse(t, .72, .68);
+                double bob = Math.Sin(t * 14) * greet;
+                p.Lift = 5 * Math.Abs(Math.Sin(t * 9.5)) * greet;
+                p.FootAY = -5 * Math.Max(0, Math.Sin(t * 12)) * greet;
+                p.FootBY = -5 * Math.Max(0, -Math.Sin(t * 12)) * greet;
+                p.HeadAngle = -.22 * greet + .11 * bob;
+                p.HeadX = 6 * greet;
+                p.HeadY = -6 * greet + 2.5 * bob;
+                p.BodyY += .03 * greet;
+                p.Eyes = Math.Max(blink, .78 * Pulse(t, .76, .28));
+                p.Jaw = .55 * Pulse(t, .55, .24) + .40 * Pulse(t, 1.05, .20);
+                p.Heart = Smooth(t / .28) * (1 - Smooth((t - .98) / .48));
+                break;
         }
         return p;
+    }
+
+    public static Pose SampleThrown(double time, double vx, double vy)
+    {
+        double pitch = vx * 0.025;
+        if (pitch < -24) pitch = -24;
+        if (pitch > 24) pitch = 24;
+        return new Pose
+        {
+            BodyX = 0.96,
+            BodyY = 1.05,
+            Pitch = pitch,
+            HeadAngle = -0.18 + 0.08 * Math.Sin(time * 12),
+            HeadX = 3 * Math.Sin(time * 10),
+            HeadY = -3,
+            Eyes = 0,
+            Jaw = 0.25,
+            FootAX = 8 * Math.Cos(time * 16),
+            FootBX = -7 * Math.Cos(time * 16),
+            FootAY = 7 + 3 * Math.Sin(time * 16),
+            FootBY = 7 - 3 * Math.Sin(time * 16)
+        };
+    }
+
+    public static void ApplyGaze(ref Pose p, double gazePitch, double gazeLean)
+    {
+        double gp = Math.Max(-1, Math.Min(1, gazePitch));
+        double gl = Math.Max(-1, Math.Min(1, gazeLean));
+        p.HeadAngle += gp * 0.24;
+        p.HeadY += gp * 4.5;
+        p.HeadX += gl * 3.5;
+    }
+
+    public static void ApplyCompanionOverlay(ref Pose p, FocusState focus, AgentStatusKind agent, double time)
+    {
+        if (agent != AgentStatusKind.None)
+        {
+            switch (agent)
+            {
+                case AgentStatusKind.Running:
+                    p.Pitch += 2.6;
+                    p.HeadAngle += 0.10 + 0.06 * Math.Sin(time * 3.4);
+                    p.HeadX += 3.5;
+                    p.HeadY += 2.0 * Math.Sin(time * 3.4);
+                    return;
+                case AgentStatusKind.Waiting:
+                    p.HeadAngle -= 0.19 + 0.04 * Math.Sin(time * 2.2);
+                    p.HeadX += 4.5;
+                    p.HeadY -= 3.5;
+                    return;
+                case AgentStatusKind.Review:
+                    double bounce = Math.Abs(Math.Sin(time * 5.2));
+                    p.Lift += 6.5 * bounce;
+                    p.HeadAngle -= 0.18;
+                    p.Eyes = Math.Max(p.Eyes, 0.85 * (0.65 + 0.35 * Math.Sin(time * 3.0)));
+                    p.BodyY += 0.03 * bounce;
+                    return;
+                case AgentStatusKind.Failed:
+                    p.BodyY -= 0.09;
+                    p.BodyX += 0.04;
+                    p.HeadAngle += 0.24;
+                    p.HeadY += 4.5;
+                    p.Eyes = Math.Max(p.Eyes, 0.58);
+                    return;
+            }
+        }
+
+        switch (focus)
+        {
+            case FocusState.Focusing:
+                p.Pitch += 2.2;
+                p.HeadAngle += 0.08 + 0.05 * Math.Sin(time * 2.6);
+                p.HeadX += 3.0;
+                break;
+            case FocusState.Paused:
+                p.HeadAngle -= 0.16;
+                p.HeadY -= 3.0;
+                break;
+            case FocusState.Completed:
+                double hop = Math.Abs(Math.Sin(time * 5.0));
+                p.Lift += 7.0 * hop;
+                p.HeadAngle -= 0.20;
+                p.Eyes = Math.Max(p.Eyes, 0.88);
+                p.BodyY += 0.035 * hop;
+                break;
+            case FocusState.Aborted:
+                p.BodyY -= 0.08;
+                p.BodyX += 0.04;
+                p.HeadAngle += 0.22;
+                p.HeadY += 4.0;
+                p.Eyes = Math.Max(p.Eyes, 0.52);
+                break;
+        }
     }
 
     private static void Gait(ref Pose p, double cycles, double strength, bool running)

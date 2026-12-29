@@ -14,9 +14,8 @@ import com.lesafijndt.kiwipet.core.AppLanguage
 import com.lesafijndt.kiwipet.core.FocusState
 import com.lesafijndt.kiwipet.core.ForageFood
 import com.lesafijndt.kiwipet.core.KiwiStrings
+import com.lesafijndt.kiwipet.core.Pose
 import com.lesafijndt.kiwipet.core.RoutinePhase
-import com.lesafijndt.kiwipet.core.SpriteAtlas
-import com.lesafijndt.kiwipet.core.SpriteFrame
 import com.lesafijndt.kiwipet.core.WallpaperStyle
 import kotlin.math.PI
 import kotlin.math.abs
@@ -24,7 +23,7 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
-class KiwiCanvasRenderer(private val sprites: SpriteSheetLoader) {
+class KiwiCanvasRenderer(private val bird: RealisticBirdRenderer) {
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -58,12 +57,11 @@ class KiwiCanvasRenderer(private val sprites: SpriteSheetLoader) {
             fillPaint.shader = null
             fillPaint.color = Color.rgb(6, 9, 13)
             canvas.drawRect(0f, 0f, width, height, fillPaint)
-            // Soft subtle ambient glow behind Kiwi
             val glowColor = when (phase) {
-                RoutinePhase.DAWN -> Color.argb(40, 240, 178, 118)
-                RoutinePhase.DAY -> Color.argb(36, 152, 206, 162)
+                RoutinePhase.DAWN -> Color.argb(42, 240, 178, 118)
+                RoutinePhase.DAY -> Color.argb(38, 152, 206, 162)
                 RoutinePhase.DUSK -> Color.argb(42, 206, 128, 146)
-                RoutinePhase.NIGHT -> Color.argb(36, 96, 158, 142)
+                RoutinePhase.NIGHT -> Color.argb(38, 96, 158, 142)
             }
             fillPaint.shader = RadialGradient(
                 width * 0.5f + tiltX * 18f, height * 0.56f, min(width, height) * 0.48f,
@@ -74,7 +72,6 @@ class KiwiCanvasRenderer(private val sprites: SpriteSheetLoader) {
             return
         }
 
-        // Dynamic cozy circadian scene
         val (topColor, midColor, floorColor) = when (phase) {
             RoutinePhase.DAWN -> Triple(Color.rgb(98, 76, 110), Color.rgb(228, 162, 120), Color.rgb(74, 58, 44))
             RoutinePhase.DAY -> Triple(Color.rgb(166, 214, 184), Color.rgb(232, 224, 188), Color.rgb(108, 122, 74))
@@ -92,7 +89,6 @@ class KiwiCanvasRenderer(private val sprites: SpriteSheetLoader) {
         canvas.drawRect(0f, 0f, width, horizonY, fillPaint)
         fillPaint.shader = null
 
-        // Stars for night / dusk
         if (phase == RoutinePhase.NIGHT || phase == RoutinePhase.DUSK) {
             val baseAlpha = if (phase == RoutinePhase.NIGHT) 210 else 115
             for (i in starX.indices) {
@@ -102,7 +98,6 @@ class KiwiCanvasRenderer(private val sprites: SpriteSheetLoader) {
                 val sy = starY[i] * horizonY
                 canvas.drawCircle(sx, sy, starSize[i], fillPaint)
             }
-            // Crescent moon
             val mx = width * 0.78f + tiltX * 12f
             val my = height * 0.16f
             val mr = min(width, height) * 0.055f
@@ -111,7 +106,6 @@ class KiwiCanvasRenderer(private val sprites: SpriteSheetLoader) {
             fillPaint.color = topColor
             canvas.drawCircle(mx + mr * 0.38f, my - mr * 0.22f, mr * 0.88f, fillPaint)
         } else {
-            // Warm sun disc
             val sunX = width * (if (phase == RoutinePhase.DAWN) 0.26f else 0.74f) + tiltX * 12f
             val sunY = height * (if (phase == RoutinePhase.DAWN) 0.36f else 0.18f)
             val sunR = min(width, height) * 0.085f
@@ -125,7 +119,6 @@ class KiwiCanvasRenderer(private val sprites: SpriteSheetLoader) {
             canvas.drawCircle(sunX, sunY, sunR * 0.72f, fillPaint)
         }
 
-        // Rolling hills silhouette
         val hillColor = when (phase) {
             RoutinePhase.DAWN -> Color.rgb(112, 86, 66)
             RoutinePhase.DAY -> Color.rgb(122, 152, 92)
@@ -142,7 +135,6 @@ class KiwiCanvasRenderer(private val sprites: SpriteSheetLoader) {
         path.close()
         canvas.drawPath(path, fillPaint)
 
-        // Ground lawn
         fillPaint.shader = LinearGradient(
             0f, horizonY - 12f, 0f, height,
             intArrayOf(floorColor, darken(floorColor, 0.55f)),
@@ -152,7 +144,6 @@ class KiwiCanvasRenderer(private val sprites: SpriteSheetLoader) {
         canvas.drawRect(0f, horizonY, width, height, fillPaint)
         fillPaint.shader = null
 
-        // Fireflies at night
         if (phase == RoutinePhase.NIGHT) {
             for (i in 0 until 7) {
                 val fx = (width * (0.12f + i * 0.13f) + sin(time * 0.7 + i * 1.9).toFloat() * 26f + tiltX * 14f)
@@ -170,9 +161,11 @@ class KiwiCanvasRenderer(private val sprites: SpriteSheetLoader) {
         canvas: Canvas,
         centerX: Float,
         floorY: Float,
-        spriteHeight: Float,
-        frame: SpriteFrame,
+        logicalScale: Float,
+        pose: Pose,
         activity: Activity,
+        facing: Int,
+        turnSquash: Double,
         age: Double,
         time: Double,
         inNest: Boolean,
@@ -185,167 +178,216 @@ class KiwiCanvasRenderer(private val sprites: SpriteSheetLoader) {
         drawBubbles: Boolean = true,
         ballRollOffset: Float = 0f
     ) {
-        val scale = spriteHeight / SpriteAtlas.CELL_HEIGHT.toFloat()
-        val spriteWidth = SpriteAtlas.CELL_WIDTH * scale
-        val baselineOffset = SpriteAtlas.BASELINE_Y * scale
+        val dir = if (facing < 0) -1 else 1
+        val s = logicalScale // logical units matching Codex's 260x194 scene (1 logical unit = s px)
+        val spriteW = BirdRigData.WIDTH * s
+        val spriteH = BirdRigData.HEIGHT * s
+        val feetAnchorY = spriteH * 0.885f // matches WPF RenderTransformOrigin(.5, .885)
 
-        // Ground shadow
+        // 1. Ground shadow (Codex Props.cs alignment: Center - facing * 25 + shift * facing)
         if (drawShadow && activity != Activity.HELD && !inNest) {
-            val liftFactor = (-frame.offsetY).coerceAtLeast(0.0).toFloat() * 0.02f
+            val liftFade = 1.0 - min(0.48, pose.lift * 0.045)
+            val sx = centerX + (-dir * 25.0 + pose.shift * dir).toFloat() * s
+            val rx = (40.0 + pose.lift).toFloat() * s
+            val ry = (4.1 + pose.lift * 0.13).toFloat() * s
             fillPaint.shader = null
-            fillPaint.color = Color.argb((88 * (1f - liftFactor.coerceAtMost(0.45f))).toInt(), 36, 24, 16)
-            val rx = spriteWidth * (0.34f + liftFactor * 0.2f)
-            val ry = spriteWidth * 0.055f
-            ovalRect.set(centerX - rx, floorY - ry * 0.45f, centerX + rx, floorY + ry * 0.9f)
+            fillPaint.color = Color.argb((86 * liftFade).toInt(), 34, 27, 21)
+            ovalRect.set(sx - rx, floorY + s - ry, sx + rx, floorY + s + ry)
             canvas.drawOval(ovalRect, fillPaint)
         }
 
-        // Nest background
-        if (inNest) {
-            drawNestBack(canvas, centerX, floorY, spriteWidth)
+        // 2. Nest back (Codex Props.cs alignment: Center + facing * 17, Floor - 3)
+        if (inNest && pose.nestAlpha > 0.001) {
+            drawNest(canvas, centerX + dir * 17f * s, floorY - 3f * s, s, pose.nestAlpha.toFloat(), foreground = false)
         }
 
-        // Kiwi sprite with procedural squash/stretch/tilt/offset (never mirrored!)
-        val bmp = sprites.getFrame(frame.row, frame.col)
-        val topY = floorY - baselineOffset + (frame.offsetY * scale).toFloat()
-        val drawX = centerX + (frame.offsetX * scale).toFloat()
-        val pivotY = topY + baselineOffset
+        // 3. Realistic fluffy Kiwi rendered via per-pixel skeletal warp!
+        val bmp = bird.render(pose)
+        val shiftX = if (inNest || activity == Activity.STARTLED) (dir * pose.shift * s).toFloat() else 0f
+        val shiftY = (-pose.lift + if (inNest) 5.0 * pose.nestSink else 0.0).toFloat() * s
         canvas.save()
-        canvas.translate(drawX, pivotY)
-        canvas.rotate(frame.tiltDeg.toFloat())
-        canvas.scale(frame.scaleX.toFloat(), frame.scaleY.toFloat())
-        dstRect.set(-spriteWidth * 0.5f, -baselineOffset, spriteWidth * 0.5f, spriteHeight - baselineOffset)
+        canvas.translate(centerX + shiftX, floorY + shiftY)
+        canvas.rotate((dir * pose.pitch).toFloat())
+        canvas.scale((dir * turnSquash * pose.bodyX).toFloat(), pose.bodyY.toFloat())
+        dstRect.set(-spriteW * 0.5f, -feetAnchorY, spriteW * 0.5f, spriteH - feetAnchorY)
         canvas.drawBitmap(bmp, null, dstRect, bitmapPaint)
         canvas.restore()
 
-        // Nest front rim
-        if (inNest) {
-            drawNestFront(canvas, centerX, floorY, spriteWidth)
+        // 4. Nest front rim
+        if (inNest && pose.nestAlpha > 0.001) {
+            drawNest(canvas, centerX + dir * 17f * s, floorY - 3f * s, s, pose.nestAlpha.toFloat(), foreground = true)
         }
 
-        // Foreground props: berries, worm, ball
-        val propX = centerX + spriteWidth * 0.42f + ballRollOffset
-        if (activity == Activity.BERRY || (activity == Activity.FORAGING && forageFood == ForageFood.BERRY && age > 3.2 && age < 5.3)) {
-            val lift = if (activity == Activity.BERRY && age > 1.35) ((age - 1.35) * 60.0).toFloat().coerceAtMost(spriteHeight * 0.22f) else 0f
-            drawBerries(canvas, propX, floorY - lift, scale * 1.15f)
-        } else if (activity == Activity.WORM || (activity == Activity.FORAGING && forageFood == ForageFood.WORM && age > 3.2 && age < 5.3)) {
-            val lift = if (activity == Activity.WORM && age > 1.65) ((age - 1.65) * 70.0).toFloat().coerceAtMost(spriteHeight * 0.25f) else 0f
-            drawWorm(canvas, propX, floorY - lift, scale * 1.15f, age)
-        } else if (activity == Activity.BALL) {
-            val bounce = abs(sin(age * 4.5)).toFloat() * 14f * scale
-            val roll = (sin(age * 2.2) * 18.0 * scale).toFloat()
-            drawBall(canvas, propX + roll, floorY - bounce, scale * 1.15f, (roll * 4f))
+        // 5. Leaf litter (Foraging)
+        if (pose.litter > 0.001) {
+            val lx = centerX + dir * 63f * s
+            val ly = floorY - 1f * s
+            val alpha = (pose.litter * 255).toInt().coerceIn(0, 255)
+            drawLeaf(canvas, lx + (-8 - dir * pose.litterShift).toFloat() * s, ly, (188 + pose.litterShift * 2).toFloat(), s, Color.argb(alpha, 142, 92, 44))
+            drawLeaf(canvas, lx + (-1 + dir * pose.litterShift).toFloat() * s, ly - s, (-13 - pose.litterShift * 2).toFloat(), s, Color.argb(alpha, 191, 139, 66))
+            drawLeaf(canvas, lx + (8 + dir * pose.litterShift * 1.4).toFloat() * s, ly + s, (10 + pose.litterShift * 4).toFloat(), s, Color.argb(alpha, 90, 55, 34))
         }
 
-        // Floating hearts when petted
-        if (activity == Activity.PETTED && age < 2.0) {
-            val alpha = (230 * (1.0 - (age / 2.0)).coerceIn(0.0, 1.0)).toInt()
-            val hy = floorY - spriteHeight * (0.82f + (age * 0.16f).toFloat())
-            drawHeart(canvas, centerX + spriteWidth * 0.24f, hy, 12f * scale, alpha)
+        // 6. Food & Ball props (Codex Props.cs alignment: Center + facing * 65)
+        if (pose.foodAlpha > 0.001 && (activity != Activity.FORAGING || forageFood != ForageFood.NONE)) {
+            val alpha = (pose.foodAlpha * 255).toInt().coerceIn(0, 255)
+            val fx = centerX + dir * (if (activity == Activity.BALL) (65.0 + pose.ballX).toFloat() * s else 65f * s) +
+                (if (activity == Activity.BALL) ballRollOffset else 0f)
+            val fy = floorY - (if (activity == Activity.BALL) pose.ballLift else pose.foodLift).toFloat() * s
+            when {
+                activity == Activity.BALL -> drawBall(canvas, fx, fy, s, (pose.ballX * dir * 8.0).toFloat(), alpha)
+                activity == Activity.BERRY || (forageFood == ForageFood.BERRY && activity == Activity.FORAGING) ->
+                    drawBerries(canvas, fx, fy, s, pose.foodLift, alpha)
+                activity == Activity.WORM || (forageFood == ForageFood.WORM && activity == Activity.FORAGING) ->
+                    drawWorm(canvas, fx, fy, s, age, alpha)
+            }
         }
 
-        // Sparkles on focus completion
+        // 7. Floating Heart (Petted & Waving)
+        if (pose.heart > 0.001) {
+            val alpha = (pose.heart * 0.85 * 255).toInt().coerceIn(0, 255)
+            val hx = centerX + 22f * dir * s
+            val hy = floorY - (146f - min(17f, (age * 12.0).toFloat())) * s
+            drawHeart(canvas, hx, hy, 10f * s, alpha)
+        }
+
+        // 8. Golden sparkles on Focus Complete
         if (focusState == FocusState.COMPLETED) {
-            val s1 = (0.75 + 0.25 * sin(time * 5.0)).toFloat()
-            val s2 = (0.75 + 0.25 * cos(time * 4.2)).toFloat()
-            drawSparkle(canvas, centerX - spriteWidth * 0.38f, floorY - spriteHeight * 0.72f, 10f * scale * s1, Color.rgb(255, 224, 130))
-            drawSparkle(canvas, centerX + spriteWidth * 0.40f, floorY - spriteHeight * 0.78f, 9f * scale * s2, Color.rgb(255, 246, 214))
+            val s1 = (0.82 + 0.2 * sin(time * 5.0)).toFloat()
+            val s2 = (0.72 + 0.2 * cos(time * 4.5)).toFloat()
+            drawSparkle(canvas, centerX - 48f * s, floorY - (125f + 7f * abs(sin(time * 3.1)).toFloat()) * s, 7f * s * s1, Color.rgb(255, 224, 130))
+            drawSparkle(canvas, centerX + 50f * s, floorY - (131f + 9f * abs(cos(time * 2.7)).toFloat()) * s, 7f * s * s2, Color.rgb(255, 246, 214))
         }
 
         if (!drawBubbles) return
 
-        // Focus countdown pill + speech bubble stacked cleanly above Kiwi
-        var bubbleAnchorY = floorY - spriteHeight * 0.96f
+        // 9. Focus countdown pill + speech bubble stacked cleanly above Kiwi
+        var bubbleAnchorY = floorY - 148f * s
         if (!focusText.isNullOrEmpty() && focusState != FocusState.NONE) {
-            drawPill(canvas, centerX, bubbleAnchorY - 10f * scale, focusText, 12f * scale.coerceAtLeast(0.85f),
-                Color.rgb(53, 41, 32), Color.rgb(255, 246, 224), Color.rgb(166, 128, 86))
-            bubbleAnchorY -= 30f * scale.coerceAtLeast(0.85f)
+            drawPill(
+                canvas, centerX, bubbleAnchorY - 4f * s, focusText, 11.5f * s.coerceAtLeast(10f),
+                Color.rgb(53, 41, 32), Color.rgb(255, 246, 224), Color.rgb(166, 128, 86)
+            )
+            bubbleAnchorY -= 26f * s.coerceAtLeast(24f)
         }
 
         val speech = when {
             focusState == FocusState.COMPLETED -> KiwiStrings.speechFocusDone(lang)
-            activity == Activity.SLEEPING && (age % 6.5) < 2.4 -> "z z z"
-            activity == Activity.CALLING && age in 0.25..2.0 -> KiwiStrings.speechCall(lang)
-            activity == Activity.WAVING && age < 1.25 -> KiwiStrings.speechWave(lang)
+            activity == Activity.SLEEPING && (age % 6.5) < 2.3 -> "z z z"
+            activity == Activity.CALLING && age in 0.33..2.0 -> KiwiStrings.speechCall(lang)
+            activity == Activity.WAVING && age < 1.2 -> KiwiStrings.speechWave(lang)
             activity == Activity.IDLE && hunger > 86.0 && age < 1.9 -> KiwiStrings.speechHungry(lang)
             else -> null
         }
         if (speech != null) {
-            drawPill(canvas, centerX, bubbleAnchorY - 8f * scale, speech, 12.5f * scale.coerceAtLeast(0.85f),
-                Color.rgb(255, 247, 225), Color.rgb(78, 49, 34), Color.rgb(214, 184, 142))
+            drawPill(
+                canvas, centerX, bubbleAnchorY - 4f * s, speech, 12f * s.coerceAtLeast(10.5f),
+                Color.rgb(255, 247, 225), Color.rgb(78, 49, 34), Color.rgb(214, 184, 142)
+            )
         }
     }
 
-    private fun drawNestBack(canvas: Canvas, cx: Float, floorY: Float, w: Float) {
+    private fun drawNest(canvas: Canvas, cx: Float, fy: Float, s: Float, alphaFloat: Float, foreground: Boolean) {
+        val alpha = (alphaFloat * 255).toInt().coerceIn(0, 255)
         fillPaint.shader = null
-        fillPaint.color = Color.rgb(106, 67, 41)
-        ovalRect.set(cx - w * 0.56f, floorY - w * 0.22f, cx + w * 0.56f, floorY + w * 0.12f)
-        canvas.drawOval(ovalRect, fillPaint)
-        fillPaint.color = Color.rgb(211, 162, 92)
-        ovalRect.set(cx - w * 0.52f, floorY - w * 0.21f, cx + w * 0.52f, floorY + w * 0.05f)
-        canvas.drawOval(ovalRect, fillPaint)
-        fillPaint.color = Color.rgb(92, 62, 38)
-        ovalRect.set(cx - w * 0.44f, floorY - w * 0.18f, cx + w * 0.44f, floorY + w * 0.02f)
-        canvas.drawOval(ovalRect, fillPaint)
+        if (foreground) {
+            fillPaint.color = Color.argb(alpha, 166, 122, 68)
+            path.reset()
+            path.moveTo(cx - 76f * s, fy - 6f * s)
+            path.cubicTo(cx - 45f * s, fy + 1f * s, cx - 29f * s, fy, cx, fy + 2f * s)
+            path.cubicTo(cx + 32f * s, fy + 2f * s, cx + 60f * s, fy - 2f * s, cx + 76f * s, fy - 7f * s)
+            path.cubicTo(cx + 62f * s, fy + 14f * s, cx + 25f * s, fy + 15f * s, cx - 1f * s, fy + 14f * s)
+            path.cubicTo(cx - 32f * s, fy + 15f * s, cx - 60f * s, fy + 13f * s, cx - 76f * s, fy - 6f * s)
+            path.close()
+            canvas.drawPath(path, fillPaint)
+            for (i in 0 until 28) {
+                val x = cx + (-71 + (i * 47 % 141)) * s
+                val y = fy + (2 + (i * 17 % 10)) * s
+                strokePaint.color = if (i % 3 == 0) Color.argb(alpha, 239, 187, 105) else Color.argb(alpha, 119, 77, 47)
+                strokePaint.strokeWidth = (if (i % 3 == 0) 0.9f else 1.3f) * s
+                canvas.drawLine(x, y, x + (4 + i % 9) * s, y + (-2 + i % 4) * s, strokePaint)
+            }
+            drawLeaf(canvas, cx - 58f * s, fy + 1f * s, 168f, s, Color.argb(alpha, 98, 113, 54))
+            drawLeaf(canvas, cx + 41f * s, fy + 7f * s, -15f, s, Color.argb(alpha, 152, 158, 67))
+            drawLeaf(canvas, cx + 57f * s, fy + 3f * s, -40f, s, Color.argb(alpha, 98, 113, 54))
+        } else {
+            fillPaint.color = Color.argb(alpha, 90, 55, 34)
+            ovalRect.set(cx - 80f * s, fy - 32f * s, cx + 80f * s, fy + 14f * s)
+            canvas.drawOval(ovalRect, fillPaint)
+            fillPaint.color = Color.argb(alpha, 191, 139, 66)
+            ovalRect.set(cx - 76f * s, fy - 31f * s, cx + 76f * s, fy + 5f * s)
+            canvas.drawOval(ovalRect, fillPaint)
+            fillPaint.color = Color.argb(alpha, 92, 68, 44)
+            ovalRect.set(cx - 64f * s, fy - 26f * s, cx + 68f * s, fy)
+            canvas.drawOval(ovalRect, fillPaint)
+            for (i in 0 until 15) {
+                val x = cx + (-72 + (i * 47 % 146)) * s
+                val col = if (i % 3 == 0) Color.argb(alpha, 152, 158, 67) else Color.argb(alpha, 98, 113, 54)
+                drawLeaf(canvas, x, fy + (-15 - i % 9) * s, (i * 61 % 360).toFloat(), s, col)
+            }
+        }
     }
 
-    private fun drawNestFront(canvas: Canvas, cx: Float, floorY: Float, w: Float) {
-        fillPaint.color = Color.rgb(168, 120, 68)
+    private fun drawLeaf(canvas: Canvas, x: Float, y: Float, angle: Float, s: Float, color: Int) {
+        fillPaint.color = color
+        canvas.save()
+        canvas.translate(x, y)
+        canvas.rotate(angle)
         path.reset()
-        path.moveTo(cx - w * 0.54f, floorY - w * 0.03f)
-        path.quadTo(cx, floorY + w * 0.08f, cx + w * 0.54f, floorY - w * 0.03f)
-        path.quadTo(cx + w * 0.45f, floorY + w * 0.16f, cx, floorY + w * 0.16f)
-        path.quadTo(cx - w * 0.45f, floorY + w * 0.16f, cx - w * 0.54f, floorY - w * 0.03f)
+        path.moveTo(0f, 0f)
+        path.cubicTo(2f * s, -7f * s, 11f * s, -8f * s, 15f * s, -3f * s)
+        path.cubicTo(10f * s, 3f * s, 5f * s, 4f * s, 0f, 0f)
         path.close()
         canvas.drawPath(path, fillPaint)
-        strokePaint.color = Color.rgb(234, 192, 118)
-        strokePaint.strokeWidth = 2f
-        canvas.drawLine(cx - w * 0.30f, floorY + w * 0.06f, cx - w * 0.16f, floorY + w * 0.05f, strokePaint)
-        canvas.drawLine(cx + w * 0.10f, floorY + w * 0.07f, cx + w * 0.28f, floorY + w * 0.04f, strokePaint)
+        canvas.restore()
     }
 
-    private fun drawBerries(canvas: Canvas, x: Float, y: Float, scale: Float) {
-        fillPaint.color = Color.rgb(111, 134, 67)
-        ovalRect.set(x - 16f * scale, y - 10f * scale, x - 2f * scale, y)
-        canvas.drawOval(ovalRect, fillPaint)
-        fillPaint.color = Color.rgb(220, 74, 88)
-        canvas.drawCircle(x - 4f * scale, y - 6f * scale, 6.5f * scale, fillPaint)
-        canvas.drawCircle(x + 6f * scale, y - 5.5f * scale, 7.2f * scale, fillPaint)
-        fillPaint.color = Color.rgb(255, 224, 218)
-        canvas.drawCircle(x + 4f * scale, y - 8.2f * scale, 1.8f * scale, fillPaint)
-    }
-
-    private fun drawWorm(canvas: Canvas, x: Float, y: Float, scale: Float, age: Double) {
-        val wave = sin(age * 10.0).toFloat() * 4f * scale
-        path.reset()
-        path.moveTo(x - 14f * scale, y - 3f * scale)
-        path.cubicTo(x - 6f * scale, y - 14f * scale + wave, x + 2f * scale, y + 2f * scale - wave, x + 7f * scale, y - 6f * scale)
-        path.cubicTo(x + 11f * scale, y - 13f * scale - wave, x + 15f * scale, y - 10f * scale + wave, x + 16f * scale, y - 4f * scale)
-        strokePaint.color = Color.rgb(128, 58, 49)
-        strokePaint.strokeWidth = 7f * scale
-        canvas.drawPath(path, strokePaint)
-        strokePaint.color = Color.rgb(233, 136, 121)
-        strokePaint.strokeWidth = 4.6f * scale
-        canvas.drawPath(path, strokePaint)
-    }
-
-    private fun drawBall(canvas: Canvas, x: Float, y: Float, scale: Float, spinDeg: Float) {
-        val r = 11f * scale
-        fillPaint.color = Color.rgb(104, 198, 152)
+    private fun drawBall(canvas: Canvas, x: Float, y: Float, s: Float, spinDeg: Float, alpha: Int) {
+        val r = 8f * s
+        fillPaint.shader = null
+        fillPaint.color = Color.argb(alpha, 110, 178, 128)
         canvas.drawCircle(x, y - r, r, fillPaint)
         canvas.save()
         canvas.translate(x, y - r)
         canvas.rotate(spinDeg)
-        strokePaint.color = Color.rgb(235, 249, 208)
-        strokePaint.strokeWidth = 2f * scale
-        canvas.drawLine(-r * 0.72f, -r * 0.25f, r * 0.72f, r * 0.25f, strokePaint)
-        fillPaint.color = Color.rgb(245, 255, 232)
-        canvas.drawCircle(-r * 0.30f, -r * 0.35f, r * 0.20f, fillPaint)
+        strokePaint.color = Color.argb(alpha, 222, 239, 172)
+        strokePaint.strokeWidth = 1.2f * s
+        canvas.drawLine(-6.2f * s, -2.4f * s, 6.5f * s, 1.9f * s, strokePaint)
+        fillPaint.color = Color.argb(alpha, 251, 225, 185)
+        canvas.drawCircle(-2.6f * s, -3.4f * s, 1.5f * s, fillPaint)
         canvas.restore()
     }
 
+    private fun drawBerries(canvas: Canvas, x: Float, y: Float, s: Float, foodLift: Double, alpha: Int) {
+        if (foodLift < 2.0) {
+            drawLeaf(canvas, x - 3f * s, y - 3f * s, -26f, s, Color.argb(alpha, 98, 113, 54))
+            fillPaint.color = Color.argb(alpha, 198, 66, 80)
+            canvas.drawCircle(x - 4f * s, y - 3.7f * s, 3.8f * s, fillPaint)
+        }
+        fillPaint.color = Color.argb(alpha, 218, 76, 88)
+        canvas.drawCircle(x + 2.2f * s, y - 4.6f * s, 4.4f * s, fillPaint)
+        fillPaint.color = Color.argb(alpha, 251, 225, 185)
+        canvas.drawCircle(x + 0.8f * s, y - 6.1f * s, 1.0f * s, fillPaint)
+    }
+
+    private fun drawWorm(canvas: Canvas, x: Float, y: Float, s: Float, age: Double, alpha: Int) {
+        val wave = (3.0 * sin(age * 10.0)).toFloat() * s
+        path.reset()
+        path.moveTo(x - 9f * s, y - 2.4f * s)
+        path.cubicTo(x - 4f * s, y - 10f * s + wave, x + 1f * s, y + 2f * s - wave, x + 4f * s, y - 4f * s)
+        path.cubicTo(x + 7f * s, y - 10f * s - wave, x + 9f * s, y - 9f * s + wave, x + 10f * s, y - 4f * s + wave)
+        strokePaint.color = Color.argb(alpha, 104, 51, 42)
+        strokePaint.strokeWidth = 5f * s
+        canvas.drawPath(path, strokePaint)
+        strokePaint.color = Color.argb(alpha, 208, 116, 99)
+        strokePaint.strokeWidth = 3.55f * s
+        canvas.drawPath(path, strokePaint)
+        fillPaint.color = Color.argb(alpha, 232, 182, 109)
+        canvas.drawCircle(x - 5f * s, y - 5f * s + sin(age * 10.0).toFloat() * s, 1.1f * s, fillPaint)
+    }
+
     private fun drawHeart(canvas: Canvas, x: Float, y: Float, size: Float, alpha: Int) {
-        fillPaint.color = Color.argb(alpha, 234, 96, 102)
+        fillPaint.color = Color.argb(alpha, 195, 73, 75)
         path.reset()
         path.moveTo(x, y + size * 0.6f)
         path.cubicTo(x - size * 1.1f, y - size * 0.2f, x - size * 0.6f, y - size * 1.1f, x, y - size * 0.35f)

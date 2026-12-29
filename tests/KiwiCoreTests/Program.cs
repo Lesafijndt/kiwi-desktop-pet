@@ -19,18 +19,18 @@ namespace KiwiCoreTests
         private static void VerifyAssets()
         {
             string root = FindRepoRoot();
-            string sheetPath = Path.Combine(root, "assets", "spritesheet.png");
+            string kiwiPath = Path.Combine(root, "Kiwi.png");
             string icoPath = Path.Combine(root, "Kiwi.ico");
-            if (!File.Exists(sheetPath)) throw new Exception("Missing assets/spritesheet.png");
+            if (!File.Exists(kiwiPath)) throw new Exception("Missing Kiwi.png");
             if (!File.Exists(icoPath)) throw new Exception("Missing Kiwi.ico");
 
-            byte[] png = File.ReadAllBytes(sheetPath);
+            byte[] png = File.ReadAllBytes(kiwiPath);
             if (png.Length < 24 || png[0] != 0x89 || png[1] != 0x50 || png[2] != 0x4E || png[3] != 0x47)
                 throw new Exception("Invalid PNG signature");
             int width = ReadBigEndianInt32(png, 16);
             int height = ReadBigEndianInt32(png, 20);
-            if (width != SpriteAtlas.AtlasWidth || height != SpriteAtlas.AtlasHeight)
-                throw new Exception(string.Format("Unexpected spritesheet size {0}x{1}", width, height));
+            if (width != 480 || height != 400)
+                throw new Exception(string.Format("Unexpected Kiwi.png size {0}x{1}", width, height));
 
             byte[] ico = File.ReadAllBytes(icoPath);
             if (ico.Length < 22 || ico[0] != 0 || ico[1] != 0 || ico[2] != 1 || ico[3] != 0)
@@ -38,7 +38,7 @@ namespace KiwiCoreTests
             int count = ico[4] | (ico[5] << 8);
             if (count < 4) throw new Exception("Expected multi-resolution Kiwi.ico, found " + count);
 
-            Console.WriteLine(string.Format("PASS: asset headers verified (spritesheet {0}x{1}, Kiwi.ico {2} sizes)", width, height, count));
+            Console.WriteLine(string.Format("PASS: asset headers verified (Kiwi.png {0}x{1}, Kiwi.ico {2} sizes)", width, height, count));
         }
 
         private static int ReadBigEndianInt32(byte[] data, int offset)
@@ -51,7 +51,7 @@ namespace KiwiCoreTests
             string dir = Directory.GetCurrentDirectory();
             for (int i = 0; i < 6; i++)
             {
-                if (File.Exists(Path.Combine(dir, "Kiwi.ico")) && Directory.Exists(Path.Combine(dir, "assets")))
+                if (File.Exists(Path.Combine(dir, "Kiwi.ico")) && File.Exists(Path.Combine(dir, "Kiwi.png")))
                     return dir;
                 DirectoryInfo parent = Directory.GetParent(dir);
                 if (parent == null) break;
@@ -60,7 +60,7 @@ namespace KiwiCoreTests
             dir = AppContext.BaseDirectory;
             for (int i = 0; i < 8; i++)
             {
-                if (File.Exists(Path.Combine(dir, "Kiwi.ico")) && Directory.Exists(Path.Combine(dir, "assets")))
+                if (File.Exists(Path.Combine(dir, "Kiwi.ico")) && File.Exists(Path.Combine(dir, "Kiwi.png")))
                     return dir;
                 DirectoryInfo parent = Directory.GetParent(dir);
                 if (parent == null) break;

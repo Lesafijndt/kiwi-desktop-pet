@@ -60,7 +60,7 @@ internal sealed partial class KiwiWindow : Window
 {
     private const double PetWidth = 260;
     private const double PetHeight = 194;
-    private static readonly double SpriteY = Props.Floor - BirdSprite.BaselineY;
+    private const double SpriteY = 28;
 
     private struct DragSample
     {
@@ -78,6 +78,7 @@ internal sealed partial class KiwiWindow : Window
     private readonly Image sprite;
     private readonly BirdSprite bird;
     private readonly Props ground = new Props(false), details = new Props(true);
+    private readonly ScaleTransform flip = new ScaleTransform(1, 1);
     private readonly ScaleTransform bodyScale = new ScaleTransform(1, 1);
     private readonly RotateTransform tilt = new RotateTransform(0);
     private readonly TranslateTransform lift = new TranslateTransform(0, 0);
@@ -106,10 +107,11 @@ internal sealed partial class KiwiWindow : Window
     private Point lastPointer, noticedPointer;
     private DateTime lastClickUtc = DateTime.MinValue;
     private Point lastClickPoint;
-    private double lastTick, lastSave, statusPollAt, visualAge, velocity, nearSince, nextNotice, clockAt, drawnAt;
-    private int visualDirection = 1;
-    private int currentRow = -1, currentCol = -1;
-    private double gazeDeg = 180.0;
+    private double lastTick, lastSave, statusPollAt, visualAge, velocity, nearSince, nextNotice, turnTime = 1, clockAt, drawnAt;
+    private int visualDirection = -1;
+    private Pose previousPose, displayedPose;
+    private double motionChange = -1;
+    private double gazePitch, gazeLean;
     private bool hasGaze;
     private ThrowState throwState;
     private AgentStatusSnapshot agentStatus;
@@ -145,38 +147,36 @@ internal sealed partial class KiwiWindow : Window
         WindowStartupLocation = WindowStartupLocation.Manual;
         Title = Localization.PetName(lang);
 
-        var atlas = new BitmapImage();
-        using (Stream asset = Asset("spritesheet.png"))
+        var source = new BitmapImage();
+        using (Stream asset = Asset("Kiwi.png"))
         {
-            if (asset == null) throw new InvalidOperationException("Embedded resource spritesheet.png is missing.");
-            atlas.BeginInit();
-            atlas.CacheOption = BitmapCacheOption.OnLoad;
-            atlas.StreamSource = asset;
-            atlas.EndInit();
+            if (asset == null) throw new InvalidOperationException("Embedded resource Kiwi.png is missing.");
+            source.BeginInit();
+            source.CacheOption = BitmapCacheOption.OnLoad;
+            source.StreamSource = asset;
+            source.EndInit();
         }
-        atlas.Freeze();
+        source.Freeze();
+        Icon = source;
 
-        bird = new BirdSprite(atlas);
-        Icon = bird.IconFrame;
-
+        bird = new BirdSprite(source);
         sprite = new Image
         {
-            Source = bird.GetFrame(0, 0),
-            Width = BirdSprite.DisplayWidth,
-            Height = BirdSprite.DisplayHeight,
-            Stretch = Stretch.Uniform,
-            RenderTransformOrigin = new Point(0.5, BirdSprite.BaselineY / BirdSprite.DisplayHeight),
+            Source = bird.Image,
+            Width = BirdSprite.Width,
+            Height = BirdSprite.Height,
+            Stretch = Stretch.None,
+            RenderTransformOrigin = new Point(.5, .885),
             Cursor = Cursors.Hand
         };
-        currentRow = 0;
-        currentCol = 0;
         RenderOptions.SetBitmapScalingMode(sprite, BitmapScalingMode.HighQuality);
         var transforms = new TransformGroup();
+        transforms.Children.Add(flip);
         transforms.Children.Add(bodyScale);
         transforms.Children.Add(tilt);
         transforms.Children.Add(lift);
         sprite.RenderTransform = transforms;
-        Canvas.SetLeft(sprite, (PetWidth - BirdSprite.DisplayWidth) / 2.0);
+        Canvas.SetLeft(sprite, (PetWidth - BirdSprite.Width) / 2.0);
         Canvas.SetTop(sprite, SpriteY);
         scene.Children.Add(ground);
         scene.Children.Add(sprite);
@@ -726,14 +726,26 @@ internal sealed partial class KiwiWindow : Window
             {
                 UpdateCursorGaze(delta);
                 if (!paused && !held && !throwState.Active) ReactToPointer(delta, now);
+                if (pet.Direction != visualDirection)
+                {
+                    turnTime += delta;
+                    if (turnTime >= .10)
+                    {
+                        visualDirection = pet.Direction;
+                        turnTime = -.10;
+                    }
+                }
+                else
+                {
+                    turnTime = Math.Min(.10, turnTime + delta);
+                }
                 if (now - lastSave > 25) Place(Left, Top);
-                visualDirection = pet.Direction;
                 bool canAnimate = !paused || !pet.IsAutomatic || throwState.Active ||
                     focus.State != FocusState.None || agentStatus.IsActive ||
                     lastDrawActivity != pet.Activity || lastDrawFocus != focus.State || lastDrawAgent != agentStatus.Kind;
                 bool sleeping = pet.Activity == Activity.Sleeping && lastDrawActivity == Activity.Sleeping &&
                     focus.State == FocusState.None && !agentStatus.IsActive;
-                if (canAnimate && (!sleeping || now - drawnAt > .08))
+                if (canAnimate && (!sleeping || now - drawnAt > .061))
                 {
                     Draw();
                     drawnAt = now;
@@ -745,20 +757,34 @@ internal sealed partial class KiwiWindow : Window
 
     private void UpdateCursorGaze(double dt)
     {
-        if (held || throwState.Active) { hasGaze = false; return; }
-        Point pointer = DesktopPoint();
-        double dx = pointer.X - (Left + PetWidth * 0.5);
-        double dy = pointer.Y - (Top + Props.Floor - BirdSprite.DisplayHeight * 0.52);
-        double dist = Math.Sqrt(dx * dx + dy * dy);
-        if (dist > 360 || dist < 12)
+        if (held || throwState.Active)
         {
+            gazePitch *= Math.Max(0, 1 - dt * 8);
+            gazeLean *= Math.Max(0, 1 - dt * 8);
             hasGaze = false;
             return;
         }
-        double target = (Math.Atan2(dx, -dy) * 180.0 / Math.PI + 360.0) % 360.0;
-        if (!hasGaze) gazeDeg = target;
-        else gazeDeg = SpriteAtlas.SmoothAngle(gazeDeg, target, dt, 420.0);
-        hasGaze = true;
+        Point pointer = DesktopPoint();
+        double dx = pointer.X - (Left + PetWidth * 0.5);
+        double dy = pointer.Y - (Top + Props.Floor - BirdSprite.BodyHeight * 0.55);
+        double dist = Math.Sqrt(dx * dx + dy * dy);
+        double targetPitch = 0;
+        double targetLean = 0;
+        if (dist <= 360 && dist >= 16)
+        {
+            targetPitch = Clamp(dy / 220.0, -1, 1);
+            targetLean = Clamp(Math.Abs(dx) / 220.0, 0, 1);
+            if (!paused && pet.Activity == Activity.Idle && Math.Abs(dx) > 45)
+                pet.Face(dx < 0 ? -1 : 1);
+            hasGaze = true;
+        }
+        else
+        {
+            hasGaze = false;
+        }
+        double blend = Math.Min(1, dt * 8);
+        gazePitch += (targetPitch - gazePitch) * blend;
+        gazeLean += (targetLean - gazeLean) * blend;
     }
 
     private void ReactToPointer(double dt, double now)
@@ -856,29 +882,45 @@ internal sealed partial class KiwiWindow : Window
         ForageFood? found = null)
     {
         double stride = Clamp(Math.Abs(velocity) / 44, 0, 1);
-        Pose pose = Motion.Sample(activity, age, time, stride);
-        SpriteFrame frame = SpriteAtlas.SelectFrame(
-            activity, age, time, visualDirection, Math.Abs(velocity), inNest,
-            hasGaze && !throwState.Active, gazeDeg, focus.State, agentStatus.Kind,
-            throwState.Active, throwState.Active ? throwState.Vx : velocity, throwState.Vy);
+        Pose pose = throwState.Active
+            ? Motion.SampleThrown(time, throwState.Vx, throwState.Vy)
+            : Motion.Sample(activity, age, time, stride);
 
-        if (frame.Row != currentRow || frame.Col != currentCol)
+        if (!throwState.Active)
         {
-            sprite.Source = bird.GetFrame(frame.Row, frame.Col);
-            currentRow = frame.Row;
-            currentCol = frame.Col;
+            if (activity == Activity.Idle || activity == Activity.Listening || activity == Activity.Exploring)
+                Motion.ApplyCompanionOverlay(ref pose, focus.State, agentStatus.Kind, time);
+            if ((hasGaze || Math.Abs(gazePitch) > 0.01 || Math.Abs(gazeLean) > 0.01) &&
+                (activity == Activity.Idle || activity == Activity.Listening || activity == Activity.Following || activity == Activity.Approaching))
+                Motion.ApplyGaze(ref pose, gazePitch, gazeLean);
         }
 
-        bodyScale.ScaleX = frame.ScaleX;
-        bodyScale.ScaleY = frame.ScaleY;
-        tilt.Angle = frame.TiltDeg;
-        lift.X = frame.OffsetX;
-        lift.Y = frame.OffsetY;
+        if (ease && hasDrawn)
+        {
+            if (lastDrawActivity != activity)
+            {
+                previousPose = displayedPose;
+                motionChange = time;
+            }
+            double duration = activity == Activity.Landing ? .068 : .17;
+            if (motionChange >= 0 && time - motionChange < duration)
+                pose.EaseFrom(previousPose, Motion.Smooth((time - motionChange) / duration));
+        }
 
         hasDrawn = true;
         lastDrawActivity = activity;
         lastDrawFocus = focus.State;
         lastDrawAgent = agentStatus.Kind;
+        displayedPose = pose;
+
+        bird.Render(pose);
+        double squash = .66 + .34 * Motion.Smooth(Math.Abs(turnTime) / .10);
+        flip.ScaleX = visualDirection * squash;
+        bodyScale.ScaleX = pose.BodyX;
+        bodyScale.ScaleY = pose.BodyY;
+        tilt.Angle = visualDirection * pose.Pitch;
+        lift.X = visualDirection * (inNest || activity == Activity.Startled ? pose.Shift : 0);
+        lift.Y = -pose.Lift + (inNest ? 5 * pose.NestSink : 0);
 
         bool showSparkle = focus.State == FocusState.Completed || agentStatus.Kind == AgentStatusKind.Review;
         ground.Update(pose, activity, visualDirection, inNest, false, age, found ?? pet.ForageFood, false);
@@ -1038,7 +1080,7 @@ internal sealed partial class KiwiWindow : Window
                     string name = Path.Combine(Path.GetDirectoryName(capture), "phase-" + i.ToString("D2") + ".png");
                     using (var file = File.Create(name)) encoder.Save(file);
                 }
-                File.WriteAllText(capture, "PASS: Windows menu commands, v2 spritesheet, focus, bilingual UI, and 20 animation poses");
+                File.WriteAllText(capture, "PASS: Windows menu commands, realistic skeletal Kiwi, focus, bilingual UI, and 20 animation poses");
                 Application.Current.Shutdown(0);
             }
             catch (Exception error)

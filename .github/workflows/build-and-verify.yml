@@ -108,17 +108,17 @@ jobs:
             exit 1
           fi
           NOTES=$(cat <<EOF
-          Release ${TAG} featuring the plush v2 Kiwi spritesheet across **Windows (C# / WPF)** and **Android / Pixel 10 Pro XL (Kotlin / Jetpack Compose)**.
+          Release ${TAG} featuring Codex's **photorealistic fluffy Kiwi** (\`Kiwi.png\`) with real-time per-pixel skeletal warping across **Windows (C# / WPF)** and **Android / Pixel 10 Pro XL (Kotlin / Jetpack Compose)**.
 
           ### Downloads
-          - **\`Kiwi.exe\`** — Zero-dependency single-file Windows desktop pet (runs on built-in \`.NET Framework 4.0\` WPF; embeds \`spritesheet.png\` and v2 \`Kiwi.ico\`).
+          - **\`Kiwi.exe\`** — Zero-dependency single-file Windows desktop pet (runs on built-in \`.NET Framework 4.0\` WPF; embeds \`Kiwi.png\` and multi-size \`Kiwi.ico\`).
           - **\`$(basename "$APK")\`** — Android app for Pixel 10 Pro XL (\`minSdk 29\`, \`targetSdk 35\`, debug-signed; install with \`adb install -r $(basename "$APK")\` or sideload directly).
 
           ### Highlights
-          - Cohesive v2 plush spritesheet (\`1536×2288\`, 9 native motion rows + 16 clockwise look directions, no mirroring) with layered procedural squash/stretch, tilt, and breathing
-          - Live 360° cursor/touch gaze tracking & restyled plush-matched props
-          - Click/tap to pet, double-click/double-tap to jump & wave, drag & toss with edge-bounce physics (plus optional snap-to-bottom gravity)
-          - Built-in Focus/Pomodoro companion (15 / 25 / 45 min) + Windows local \`agent.status\` watcher & \`--status\` CLI
+          - Photorealistic fluffy Kiwi (\`Kiwi.png\`, \`480×400\`) animated via real-time per-pixel skeletal warping (\`BirdSprite.cs\` / \`RealisticBirdRenderer.kt\`): articulated head pivot, alternating legs & claws, feather ruffling wave, synthetic blinking eyelid, opening bill/jaw, and smooth \`.10s\` turn-squash mirroring
+          - Live cursor / touch head-tracking gaze & pixel-aligned Codex props (burrow nest, leaf litter, berries, wiggling worm, rolling ball, floating heart, golden focus sparkles)
+          - Click/tap to pet, double-click/double-tap to jump & greet, drag & toss with edge-bounce physics (plus optional snap-to-bottom gravity)
+          - Built-in Focus/Pomodoro companion (15 / 25 / 45 min) with naturalistic posture overlays + Windows local \`agent.status\` watcher & \`--status\` CLI
           - 6 procedural 24 kHz chirps (quiet during autonomous roaming) + bilingual **English / Russian** UI + cross-device JSON backup/restore
           - **Android extras**: Interactive Care Studio, Floating Overlay Pet (\`specialUse\` foreground service + long-press menu), Interactive Live Wallpaper (circadian cozy scene or Minimal AMOLED starry night), Material 3 Dynamic Color, Pixel haptics, and tilt/shake sensor reactions
 
@@ -131,6 +131,6 @@ jobs:
           else
             gh release create "$TAG" "$EXE" "$APK" \
               -R "$REPO" \
-              --title "Kiwi Pet ${TAG} — Plush v2 Desktop & Pixel 10 Pro XL Android" \
+              --title "Kiwi Pet ${TAG} — Realistic Fluffy Kiwi (Windows & Pixel 10 Pro XL)" \
               --notes "$NOTES"
           fi

@@ -15,8 +15,7 @@ internal static class CoreVerification
 
     public static void RunAll()
     {
-        TestLookDirections();
-        TestSpriteFrameSelection();
+        TestRealisticMotionChecks();
         TestFocusSession();
         TestStatusBridge();
         TestPhysics();
@@ -24,70 +23,43 @@ internal static class CoreVerification
         TestProfileV3AndJson();
         TestJumpAndWave();
         TestVoices();
-        Console.WriteLine("PASS: sprite atlas, 16 look directions, focus timer, status bridge, physics, localization, v3/JSON profile, and chirps");
+        Console.WriteLine("PASS: realistic skeletal motion, gaze, thrown pose, companion overlays, focus timer, status bridge, physics, localization, v3/JSON profile, and chirps");
     }
 
-    private static void TestLookDirections()
+    private static void TestRealisticMotionChecks()
     {
-        Check(SpriteAtlas.AngleToLookIndex(0, -100) == 0, "Up is 000");
-        Check(SpriteAtlas.AngleToLookIndex(100, -100) == 2, "Up-right is 045");
-        Check(SpriteAtlas.AngleToLookIndex(100, 0) == 4, "Right is 090");
-        Check(SpriteAtlas.AngleToLookIndex(100, 100) == 6, "Down-right is 135");
-        Check(SpriteAtlas.AngleToLookIndex(0, 100) == 8, "Down is 180");
-        Check(SpriteAtlas.AngleToLookIndex(-100, 100) == 10, "Down-left is 225");
-        Check(SpriteAtlas.AngleToLookIndex(-100, 0) == 12, "Left is 270");
-        Check(SpriteAtlas.AngleToLookIndex(-100, -100) == 14, "Up-left is 315");
-        Check(SpriteAtlas.AngleToLookIndex(0, 0) == 8, "Zero vector defaults cleanly");
+        var jump = Motion.Sample(Activity.Jumping, 0.48, 2.0, 0);
+        Check(jump.Lift > 20 && jump.FootAY < -4 && jump.HeadAngle < -0.1, "Jumping lifts cleanly with tucked feet");
 
-        for (int i = 0; i < 16; i++)
-        {
-            int row, col;
-            SpriteAtlas.LookIndexToCell(i, out row, out col);
-            Check(row == (i < 8 ? 9 : 10), "Look row mapping");
-            Check(col == i % 8, "Look col mapping");
-        }
-        double smoothed = SpriteAtlas.SmoothAngle(350, 10, 0.1, 360);
-        Check(Math.Abs(smoothed - 10) < 0.01, "Shortest arc wraps across 360->0");
-    }
+        var wave = Motion.Sample(Activity.Waving, 0.72, 2.0, 0);
+        Check(wave.Heart > 0.5 && wave.Eyes > 0.5 && wave.HeadY < -2, "Waving performs joyful wingless kiwi greeting");
 
-    private static void TestSpriteFrameSelection()
-    {
-        var rightWalk = SpriteAtlas.SelectFrame(Activity.Walking, 0.5, 1.0, 1, 40, false, false, 0, FocusState.None, AgentStatusKind.None, false, 40, 0);
-        var leftWalk = SpriteAtlas.SelectFrame(Activity.Walking, 0.5, 1.0, -1, 40, false, false, 0, FocusState.None, AgentStatusKind.None, false, -40, 0);
-        Check(rightWalk.Row == (int)SpriteRow.RunningRight, "Right walk uses row 1");
-        Check(leftWalk.Row == (int)SpriteRow.RunningLeft, "Left walk uses row 2");
+        var thrownRight = Motion.SampleThrown(0.3, 600, -100);
+        var thrownFast = Motion.SampleThrown(0.3, 5000, 0);
+        Check(thrownRight.Pitch > 10 && thrownFast.Pitch == 24 && thrownRight.Eyes == 0, "Thrown pose pitches aerodynamically and clamps");
 
-        var thrown = SpriteAtlas.SelectFrame(Activity.Idle, 0, 1.0, 1, 0, false, false, 0, FocusState.Focusing, AgentStatusKind.Failed, true, 300, -200);
-        Check(thrown.Row == (int)SpriteRow.Jumping && thrown.Col == 2, "Thrown overrides all states");
+        var basePose = Motion.Sample(Activity.Idle, 0, 1.0, 0);
+        var gazedUp = basePose;
+        Motion.ApplyGaze(ref gazedUp, -1.0, 0.5);
+        Check(gazedUp.HeadAngle < basePose.HeadAngle && gazedUp.HeadY < basePose.HeadY && gazedUp.HeadX > basePose.HeadX,
+            "ApplyGaze adjusts head pitch and lean");
 
-        var held = SpriteAtlas.SelectFrame(Activity.Held, 0, 1.0, 1, 0, false, false, 0, FocusState.Focusing, AgentStatusKind.Running, false, 0, 0);
-        Check(held.Row == (int)SpriteRow.Waiting && held.Col >= 2 && held.Col <= 4, "Held uses waiting cols 2..4");
+        var focusing = basePose;
+        Motion.ApplyCompanionOverlay(ref focusing, FocusState.Focusing, AgentStatusKind.None, 1.0);
+        Check(focusing.Pitch > basePose.Pitch && focusing.HeadX > basePose.HeadX, "Focus overlay leans thoughtfully");
 
-        var petted = SpriteAtlas.SelectFrame(Activity.Petted, 0.5, 1.0, 1, 0, false, false, 0, FocusState.Focusing, AgentStatusKind.Failed, false, 0, 0);
-        Check(petted.Row == (int)SpriteRow.Review, "Direct Petted overrides focus/agent status");
+        var waiting = basePose;
+        Motion.ApplyCompanionOverlay(ref waiting, FocusState.None, AgentStatusKind.Waiting, 1.0);
+        Check(waiting.HeadAngle < basePose.HeadAngle && waiting.HeadY < basePose.HeadY, "Waiting overlay tilts head up");
 
-        var sleeping = SpriteAtlas.SelectFrame(Activity.Sleeping, 1.0, 1.0, 1, 0, true, false, 0, FocusState.None, AgentStatusKind.None, false, 0, 0);
-        Check(sleeping.Row == (int)SpriteRow.Failed && (sleeping.Col == 4 || sleeping.Col == 5), "Sleep uses failed cols 4..5");
+        var review = basePose;
+        Motion.ApplyCompanionOverlay(ref review, FocusState.Completed, AgentStatusKind.None, 0.3);
+        Check(review.Lift > basePose.Lift && review.Eyes > 0.8, "Completed/Review overlay bounces joyfully");
 
-        var agent = SpriteAtlas.SelectFrame(Activity.Idle, 0.5, 1.0, 1, 0, false, false, 0, FocusState.Focusing, AgentStatusKind.Waiting, false, 0, 0);
-        Check(agent.Row == (int)SpriteRow.Waiting, "Agent status overrides focus timer");
-
-        var focus = SpriteAtlas.SelectFrame(Activity.Idle, 0.5, 1.0, 1, 0, false, false, 0, FocusState.Focusing, AgentStatusKind.None, false, 0, 0);
-        Check(focus.Row == (int)SpriteRow.Running, "Focus timer uses thinking row 7");
-
-        var gaze = SpriteAtlas.SelectFrame(Activity.Idle, 0.5, 1.0, 1, 0, false, true, 90, FocusState.None, AgentStatusKind.None, false, 0, 0);
-        Check(gaze.IsLook && gaze.Row == 9 && gaze.Col == 4, "Gaze 090 selects row 9 col 4");
-
-        var allActivities = (Activity[])Enum.GetValues(typeof(Activity));
-        for (int i = 0; i < allActivities.Length; i++)
-        {
-            for (double t = 0; t <= 6.5; t += 0.37)
-            {
-                var frame = SpriteAtlas.SelectFrame(allActivities[i], t, t, i % 2 == 0 ? 1 : -1, 35, i % 3 == 0, true, (t * 53) % 360, FocusState.None, AgentStatusKind.None, false, 0, 0);
-                Check(frame.Row >= 0 && frame.Row < SpriteAtlas.Rows, "Frame row in bounds");
-                Check(frame.Col >= 0 && frame.Col < SpriteAtlas.RowFrameCounts[frame.Row], "Frame col in bounds");
-            }
-        }
+        var failed = basePose;
+        Motion.ApplyCompanionOverlay(ref failed, FocusState.None, AgentStatusKind.Failed, 1.0);
+        Check(failed.BodyY < basePose.BodyY && failed.HeadAngle > basePose.HeadAngle && failed.Eyes > 0.5,
+            "Failed overlay droops sympathetically");
     }
 
     private static void TestFocusSession()

@@ -13,7 +13,6 @@
     <Compile Include="..\..\PetBrain.cs" Link="PetBrain.cs" />
     <Compile Include="..\..\Routine.cs" Link="Routine.cs" />
     <Compile Include="..\..\Motion.cs" Link="Motion.cs" />
-    <Compile Include="..\..\SpriteAtlas.cs" Link="SpriteAtlas.cs" />
     <Compile Include="..\..\FocusSession.cs" Link="FocusSession.cs" />
     <Compile Include="..\..\StatusBridge.cs" Link="StatusBridge.cs" />
     <Compile Include="..\..\KiwiPhysics.cs" Link="KiwiPhysics.cs" />
