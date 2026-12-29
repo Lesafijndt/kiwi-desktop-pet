@@ -4,3 +4,16 @@
 *.state
 *.error
 phase-*.png
+animation-check.txt*
+clip-first.png
+clip-score.wav
+live-*.state
+live-*.txt
+pre-update.state
+tests/*/bin/
+tests/*/obj/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.kotlin/

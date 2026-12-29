@@ -68,7 +68,7 @@ if ([KiwiDesktop]::GetForegroundWindow() -eq $window) { throw 'Pet took keyboard
 
 $hour = [DateTime]::Now.Hour
 $quiet = ($hour -ge 6 -and $hour -lt 19)
-$want = if ($quiet) { 'Спит' } else { 'Гуляет|Ищет корм' }
+$want = if ($quiet) { 'Спит|Sleeping' } else { 'Гуляет|Ищет корм|Roaming|Foraging' }
 $before = Join-Path $PSScriptRoot 'pre-update.state'
 $wasPaused = (Test-Path $before) -and ((Get-Content -LiteralPath $before)[7] -eq '1')
 $deadline = [DateTime]::UtcNow.AddSeconds(45)
@@ -83,9 +83,9 @@ if (-not $wasPaused -and $title -notmatch $want) { throw "Expected a routine act
 $deadline = [DateTime]::UtcNow.AddSeconds(30)
 do {
     $saved = Get-Content -LiteralPath $profile
-    if ($saved[0] -eq '2' -and (Get-Item -LiteralPath $profile).LastWriteTimeUtc -ge $process.StartTime.ToUniversalTime()) { break }
+    if (($saved[0] -eq '2' -or $saved[0] -eq '3') -and (Get-Item -LiteralPath $profile).LastWriteTimeUtc -ge $process.StartTime.ToUniversalTime()) { break }
     Start-Sleep -Milliseconds 550
 } while ([DateTime]::UtcNow -lt $deadline)
-if ($saved[0] -ne '2' -or $saved.Length -ne 9 -or
+if (($saved[0] -ne '2' -and $saved[0] -ne '3') -or $saved.Length -lt 9 -or
     (Get-Item -LiteralPath $profile).LastWriteTimeUtc -lt $process.StartTime.ToUniversalTime()) { throw 'Live profile was not saved' }
 "PASS: existing profile saved by the updated executable"

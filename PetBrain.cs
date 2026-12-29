@@ -6,14 +6,14 @@ internal enum Activity
 {
     Idle, Walking, Running, Listening, Exploring, Probing, Preening, Scratching, Ruffling, Stretching,
     Settling, Sleeping, Waking, Nesting, Berry, Worm, Ball, Following, Petted, Held, Landing, Startled, Calling,
-    Foraging, Approaching, Greeting
+    Foraging, Approaching, Greeting, Jumping, Waving
 }
 
 internal sealed class PetBrain
 {
     private readonly Random random;
     private double untilNext;
-    private bool consumed;
+    private bool consumed, waveAfterJump;
     private double awakeTime, dayWakeWindow, companyDwell, companyCooldown;
     public Activity Activity { get; private set; }
     public double Age { get; private set; }
@@ -42,6 +42,14 @@ internal sealed class PetBrain
         dayWakeWindow = 12 + random.NextDouble() * 9;
         if (Routine.IsQuiet(Phase)) awakeTime = dayWakeWindow - 2.75;
         Start(Activity.Idle, 3, true);
+    }
+
+    public void ApplyImportedNeeds(double hunger, double energy, double mood, double trust)
+    {
+        Hunger = Bound(hunger);
+        Energy = Bound(energy);
+        Mood = Bound(mood);
+        Trust = Bound(trust);
     }
 
     public void UpdateClock(DateTime local)
@@ -104,6 +112,13 @@ internal sealed class PetBrain
         {
             double duration = IsAutomatic && quiet ? 52 + random.NextDouble() * 40 : 12;
             Start(Activity.Sleeping, duration, IsAutomatic);
+            return;
+        }
+
+        if (Activity == Activity.Jumping && waveAfterJump)
+        {
+            waveAfterJump = false;
+            Start(Activity.Waving, 1.5);
             return;
         }
 
@@ -230,6 +245,29 @@ internal sealed class PetBrain
         Trust = Bound(Trust + 1.7);
         Start(Activity.Petted, 2.15);
     }
+    public void Jump()
+    {
+        InNest = false;
+        Mood = Bound(Mood + 6);
+        Energy = Bound(Energy - 1);
+        Start(Activity.Jumping, 1.1);
+    }
+    public void Wave()
+    {
+        InNest = false;
+        Mood = Bound(Mood + 4);
+        Trust = Bound(Trust + 0.8);
+        Start(Activity.Waving, 1.5);
+    }
+    public void JumpAndWave()
+    {
+        InNest = false;
+        Mood = Bound(Mood + 8);
+        Energy = Bound(Energy - 1);
+        Trust = Bound(Trust + 0.8);
+        Start(Activity.Jumping, 1.0);
+        waveAfterJump = true;
+    }
     public void PickUp() { InNest = false; Start(Activity.Held, double.PositiveInfinity); }
     public void Land() { Start(Activity.Landing, .48); }
 
@@ -239,6 +277,7 @@ internal sealed class PetBrain
         Age = 0;
         untilNext = duration;
         IsAutomatic = automatic;
+        waveAfterJump = false;
     }
 
     private static double Bound(double value) { return Math.Max(0, Math.Min(100, value)); }
@@ -249,15 +288,19 @@ internal sealed class Profile
     public double Hunger = 20, Energy = 75, Mood = 62, Trust = 35;
     public double X = double.NaN, Y = double.NaN;
     public bool Topmost = true, Paused;
+    public string Language = "auto";
+    public bool Muted;
+    public bool SnapToBottom;
+    public int FocusMinutes = 25;
 
     public static Profile Load(string file)
     {
         var profile = new Profile();
         try
         {
-            if (!File.Exists(file)) return profile;
+            if (string.IsNullOrEmpty(file) || !File.Exists(file)) return profile;
             string[] lines = File.ReadAllLines(file);
-            if (lines.Length < 8 || (lines[0] != "1" && lines[0] != "2")) return profile;
+            if (lines.Length < 8 || (lines[0] != "1" && lines[0] != "2" && lines[0] != "3")) return profile;
             profile.Hunger = ReadNumber(lines[1], profile.Hunger, 0, 100);
             profile.Energy = ReadNumber(lines[2], profile.Energy, 0, 100);
             profile.Mood = ReadNumber(lines[3], profile.Mood, 0, 100);
@@ -265,8 +308,15 @@ internal sealed class Profile
             profile.Y = ReadNumber(lines[5], profile.Y, -50000, 50000);
             profile.Topmost = lines[6] != "0";
             profile.Paused = lines[7] == "1";
-            if (lines[0] == "2" && lines.Length >= 9)
+            if ((lines[0] == "2" || lines[0] == "3") && lines.Length >= 9)
                 profile.Trust = ReadNumber(lines[8], profile.Trust, 0, 100);
+            if (lines[0] == "3" && lines.Length >= 13)
+            {
+                profile.Language = Localization.ToPreferenceCode(Localization.ParsePreference(lines[9]));
+                profile.Muted = lines[10] == "1";
+                profile.SnapToBottom = lines[11] == "1";
+                profile.FocusMinutes = (int)Math.Round(ReadNumber(lines[12], 25, 1, 180));
+            }
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
@@ -275,12 +325,27 @@ internal sealed class Profile
 
     public void Save(string file)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(file));
+        string dir = Path.GetDirectoryName(file);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
         var format = CultureInfo.InvariantCulture;
         string temp = file + ".tmp";
-        File.WriteAllLines(temp, new[] { "2", Hunger.ToString("R", format), Energy.ToString("R", format),
-            Mood.ToString("R", format), X.ToString("R", format), Y.ToString("R", format),
-            Topmost ? "1" : "0", Paused ? "1" : "0", Trust.ToString("R", format) });
+        string lang = Localization.ToPreferenceCode(Localization.ParsePreference(Language));
+        int focus = FocusMinutes < 1 ? 1 : FocusMinutes > 180 ? 180 : FocusMinutes;
+        File.WriteAllLines(temp, new[] {
+            "3",
+            Hunger.ToString("R", format),
+            Energy.ToString("R", format),
+            Mood.ToString("R", format),
+            X.ToString("R", format),
+            Y.ToString("R", format),
+            Topmost ? "1" : "0",
+            Paused ? "1" : "0",
+            Trust.ToString("R", format),
+            lang,
+            Muted ? "1" : "0",
+            SnapToBottom ? "1" : "0",
+            focus.ToString(format)
+        });
         if (File.Exists(file)) File.Replace(temp, file, null);
         else File.Move(temp, file);
     }
@@ -290,5 +355,64 @@ internal sealed class Profile
         double value;
         return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
             && value >= minimum && value <= maximum ? value : fallback;
+    }
+}
+
+internal static class ProfileJson
+{
+    public static string ToJson(Profile profile)
+    {
+        if (profile == null) profile = new Profile();
+        var fmt = CultureInfo.InvariantCulture;
+        string lang = Localization.ToPreferenceCode(Localization.ParsePreference(profile.Language));
+        int focus = profile.FocusMinutes < 1 ? 1 : profile.FocusMinutes > 180 ? 180 : profile.FocusMinutes;
+        return string.Format(fmt,
+            "{{\n  \"version\": 3,\n  \"hunger\": {0:0.##},\n  \"energy\": {1:0.##},\n  \"mood\": {2:0.##},\n  \"trust\": {3:0.##},\n  \"language\": \"{4}\",\n  \"muted\": {5},\n  \"snapToBottom\": {6},\n  \"focusMinutes\": {7}\n}}",
+            Clamp(profile.Hunger, 0, 100),
+            Clamp(profile.Energy, 0, 100),
+            Clamp(profile.Mood, 0, 100),
+            Clamp(profile.Trust, 0, 100),
+            SimpleJson.Escape(lang),
+            profile.Muted ? "true" : "false",
+            profile.SnapToBottom ? "true" : "false",
+            focus);
+    }
+
+    public static bool TryFromJson(string json, out Profile profile)
+    {
+        profile = null;
+        var map = SimpleJson.ParseFlatObject(json);
+        if (map == null || map.Count == 0) return false;
+        var next = new Profile();
+        string raw;
+        double num;
+        if (!map.TryGetValue("hunger", out raw) || !TryDouble(raw, 0, 100, out num)) return false;
+        next.Hunger = num;
+        if (!map.TryGetValue("energy", out raw) || !TryDouble(raw, 0, 100, out num)) return false;
+        next.Energy = num;
+        if (!map.TryGetValue("mood", out raw) || !TryDouble(raw, 0, 100, out num)) return false;
+        next.Mood = num;
+        if (map.TryGetValue("trust", out raw) && TryDouble(raw, 0, 100, out num)) next.Trust = num;
+        if (map.TryGetValue("language", out raw))
+            next.Language = Localization.ToPreferenceCode(Localization.ParsePreference(raw));
+        if (map.TryGetValue("muted", out raw)) next.Muted = string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase);
+        if (map.TryGetValue("snapToBottom", out raw)) next.SnapToBottom = string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase);
+        if (map.TryGetValue("focusMinutes", out raw) && TryDouble(raw, 1, 180, out num))
+            next.FocusMinutes = (int)Math.Round(num);
+        profile = next;
+        return true;
+    }
+
+    private static bool TryDouble(string text, double min, double max, out double value)
+    {
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+            && !double.IsNaN(value) && !double.IsInfinity(value) && value >= min && value <= max;
+    }
+
+    private static double Clamp(double value, double min, double max)
+    {
+        if (value < min) return min;
+        if (value > max) return max;
+        return value;
     }
 }

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>5</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="..\..\PetBrain.cs" Link="PetBrain.cs" />
+    <Compile Include="..\..\Routine.cs" Link="Routine.cs" />
+    <Compile Include="..\..\Motion.cs" Link="Motion.cs" />
+    <Compile Include="..\..\SpriteAtlas.cs" Link="SpriteAtlas.cs" />
+    <Compile Include="..\..\FocusSession.cs" Link="FocusSession.cs" />
+    <Compile Include="..\..\StatusBridge.cs" Link="StatusBridge.cs" />
+    <Compile Include="..\..\KiwiPhysics.cs" Link="KiwiPhysics.cs" />
+    <Compile Include="..\..\Localization.cs" Link="Localization.cs" />
+    <Compile Include="..\..\KiwiVoice.cs" Link="KiwiVoice.cs" />
+    <Compile Include="..\..\CoreVerification.cs" Link="CoreVerification.cs" />
+    <Compile Include="..\..\verification.cs" Link="verification.cs" />
+    <Compile Include="..\..\MotionVerification.cs" Link="MotionVerification.cs" />
+    <Compile Include="..\..\RoutineVerification.cs" Link="RoutineVerification.cs" />
+  </ItemGroup>
+  <PropertyGroup>
+    <StartupObject>KiwiCoreTests.Program</StartupObject>
+  </PropertyGroup>
+</Project>

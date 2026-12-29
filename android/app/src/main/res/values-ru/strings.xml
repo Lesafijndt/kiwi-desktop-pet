@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Киви</string>
+    <string name="wallpaper_label">Живые обои Киви</string>
+    <string name="wallpaper_description">Интерактивный плюшевый киви с циклом дня и ночи.</string>
+    <string name="overlay_channel_name">Киви поверх окон</string>
+    <string name="overlay_notification_title">Киви гуляет</string>
+    <string name="overlay_notification_text">Нажмите, чтобы открыть студию, или удерживайте Киви для меню.</string>
+    <string name="overlay_stop_action">Спрятать</string>
+</resources>
